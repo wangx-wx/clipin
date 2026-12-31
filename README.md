@@ -8,6 +8,8 @@
 
 Screenshot · Pin to screen · Clipboard history — native, lightweight, local-only.
 
+[官网 Website](https://wangx-wx.github.io/clipin/) · [下载 Releases](https://github.com/wangx-wx/clipin/releases)
+
 [![CI](https://github.com/wangx-wx/clipin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangx-wx/clipin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)
@@ -115,7 +117,7 @@ OCR/翻译/AI、长截图、录屏/GIF、账号与云同步、文件剪切板历
 
 ## 参与贡献
 
-欢迎提 Issue 和 Pull Request。改动请尽量附带 `ClipinCore` 单元测试（`bash scripts/test.sh`），涉及界面的改动请说明在真机上验证过什么。新增第三方依赖前请先开 Issue 讨论——零依赖是刻意保持的。
+欢迎提 Issue 和 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [行为准则](CODE_OF_CONDUCT.md)。安全问题请按 [SECURITY.md](SECURITY.md) 私密报告。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 

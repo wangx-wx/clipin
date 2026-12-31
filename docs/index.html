@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipin — 轻量 macOS 截图、贴图与剪切板历史</title>
+<meta name="description" content="Clipin 是轻量原生的 macOS 截图工具：截图标注、贴图置顶、剪切板历史。Swift + AppKit，零依赖，数据只存本机。Lightweight macOS screenshot, pin-to-screen and clipboard history.">
+<style>
+:root{--blue:#007aff;--text:#1d1d1f;--muted:#6e6e73;--bg:#fbfbfd;--card:#fff;--border:#e5e5ea}
+@media(prefers-color-scheme:dark){:root{--blue:#0a84ff;--text:#f5f5f7;--muted:#a1a1a6;--bg:#000;--card:#1c1c1e;--border:#38383a}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"SF Pro Text","PingFang SC",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+main{max-width:880px;margin:0 auto;padding:72px 24px 64px;text-align:center}
+img.icon{width:128px;height:128px;border-radius:28px}
+h1{font-size:48px;margin:16px 0 8px;letter-spacing:-.02em}
+.tagline{font-size:20px;color:var(--muted);margin:0 0 8px}
+.en{color:var(--muted);margin:0 0 32px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:56px}
+a.btn{background:var(--blue);color:#fff;text-decoration:none;padding:12px 24px;border-radius:980px;font-weight:600}
+a.btn.ghost{background:transparent;color:var(--blue);border:1px solid var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;text-align:left}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
+.card h2{font-size:18px;margin:0 0 8px}.card p{margin:0;color:var(--muted);font-size:15px}
+.keys{margin:48px auto 0;max-width:520px;text-align:left}
+.keys table{width:100%;border-collapse:collapse}
+.keys td{padding:8px 4px;border-bottom:1px solid var(--border)}
+.keys td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+footer{margin-top:56px;color:var(--muted);font-size:14px}
+footer a{color:var(--blue);text-decoration:none}
+</style>
+</head>
+<body>
+<main>
+<img class="icon" src="https://raw.githubusercontent.com/wangx-wx/clipin/main/Assets/AppIcon-1024.png" alt="Clipin icon">
+<h1>Clipin</h1>
+<p class="tagline">轻量、原生的 macOS 截图、贴图与剪切板历史工具</p>
+<p class="en">Screenshot · Pin to screen · Clipboard history — native, lightweight, local-only.</p>
+<div class="btns">
+<a class="btn" href="https://github.com/wangx-wx/clipin/releases">下载 DMG</a>
+<a class="btn ghost" href="https://github.com/wangx-wx/clipin">GitHub 源码</a>
+</div>
+<div class="grid">
+<div class="card"><h2>截图与标注</h2><p>快速框选即复制；自定义截图悬停识别窗口，原地编辑。矩形、箭头、文字、编号、马赛克等标注工具齐全，截图与贴图像素逐像素一致。</p></div>
+<div class="card"><h2>贴图置顶</h2><p>把图片或文字钉在屏幕上，全屏应用之上也置顶。拖动、滚轮缩放、⌘+滚轮调透明度、双击关闭，右键可再次编辑。</p></div>
+<div class="card"><h2>剪切板历史</h2><p>文字与图片历史，默认 50 条，去重、搜索、键盘流，选中自动粘贴。敏感内容不记录，数据只存本机、不联网。</p></div>
+<div class="card"><h2>轻量原生</h2><p>Swift 6 + AppKit，单进程、零第三方依赖，菜单栏常驻，空闲内存预算 45 MB 以内。macOS 14+，开源 MIT。</p></div>
+</div>
+<div class="keys">
+<table>
+<tr><td>快速截图</td><td>⌥1</td></tr>
+<tr><td>自定义截图</td><td>⌥2</td></tr>
+<tr><td>贴出剪切板内容</td><td>⌥3</td></tr>
+<tr><td>剪切板历史</td><td>⇧⌘V</td></tr>
+</table>
+</div>
+<footer>Clipin 以 <a href="https://github.com/wangx-wx/clipin/blob/main/LICENSE">MIT 许可证</a> 开源 · <a href="https://github.com/wangx-wx/clipin/issues">反馈问题</a></footer>
+</main>
+</body>
+</html>
