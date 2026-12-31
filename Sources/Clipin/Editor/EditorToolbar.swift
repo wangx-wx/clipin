@@ -123,9 +123,9 @@ final class EditorToolbarPanel: NSPanel {
         addSeparator(x: x, y: y + 5, height: 18)
         x += 7
         let actions: [(String, String, Selector)] = [
-            ("doc.on.doc", "复制 (Enter)", #selector(copyClicked)),
             ("pin", "贴图", #selector(pinClicked)),
             ("square.and.arrow.down", "保存 PNG", #selector(saveClicked)),
+            ("doc.on.doc", "复制 (Enter)", #selector(copyClicked)),
         ]
         for (symbol, tip, action) in actions {
             let button = iconButton(symbol: symbol, tooltip: tip, pointSize: 14.5)

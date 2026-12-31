@@ -4,280 +4,931 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipin — 轻量 macOS 截图、贴图与剪切板历史</title>
-<meta name="description" content="Clipin 是轻量原生的 macOS 截图工具：截图标注、贴图置顶、剪切板历史。Swift + AppKit，零依赖，数据只存本机。Lightweight macOS screenshot, pin-to-screen and clipboard history.">
+<meta name="description" content="Clipin 是轻量原生的 macOS 截图工具：截图标注、贴图置顶、剪切板历史。Swift + AppKit，零依赖，数据只存本机。">
 <style>
-:root{--blue:#007aff;--blue2:#5e5ce6;--text:#1d1d1f;--muted:#6e6e73;--bg:#f5f5f7;--card:rgba(255,255,255,.78);--solid:#fff;--border:rgba(0,0,0,.08);--shadow:0 24px 70px rgba(0,60,140,.16);--code:#1d1d1f}
-@media(prefers-color-scheme:dark){:root{--blue:#0a84ff;--blue2:#7d7aff;--text:#f5f5f7;--muted:#a1a1a6;--bg:#000;--card:rgba(28,28,30,.78);--solid:#1c1c1e;--border:rgba(255,255,255,.12);--shadow:0 24px 70px rgba(0,0,0,.65);--code:#0a0a0c}}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;font-family:-apple-system,"SF Pro Display","SF Pro Text","PingFang SC",sans-serif;background:var(--bg);color:var(--text);line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
-.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(640px 420px at 15% -5%,rgba(0,122,255,.22),transparent 60%),radial-gradient(720px 520px at 88% 0%,rgba(94,92,230,.18),transparent 60%),radial-gradient(560px 440px at 50% 115%,rgba(48,209,88,.10),transparent 60%)}
-nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(18px);background:var(--card);border-bottom:1px solid var(--border)}
-nav .in{max-width:1080px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:22px}
-nav img{width:30px;height:30px;border-radius:8px}
-nav b{font-size:17px;margin-right:auto}
-nav a{color:var(--muted);text-decoration:none;font-size:14.5px}
-nav a:hover{color:var(--blue)}
-nav a.dl{background:var(--blue);color:#fff;padding:7px 16px;border-radius:980px;font-weight:600}
-main{position:relative;max-width:1080px;margin:0 auto;padding:0 24px 80px}
-.hero{text-align:center;padding:76px 0 30px}
-.hero img.icon{width:132px;height:132px;border-radius:30px;box-shadow:var(--shadow)}
-h1{font-size:68px;line-height:1.05;margin:22px 0 12px;letter-spacing:-.03em}
-.grad{background:linear-gradient(90deg,var(--blue),var(--blue2));-webkit-background-clip:text;background-clip:text;color:transparent}
-.tagline{font-size:23px;font-weight:600;margin:0 0 6px}
-.en{color:var(--muted);margin:0 0 34px}
-.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:16px}
-a.btn{background:linear-gradient(180deg,#1a8cff,var(--blue));color:#fff;text-decoration:none;padding:13px 30px;border-radius:980px;font-weight:600;box-shadow:0 8px 24px rgba(0,122,255,.35);transition:transform .15s}
-a.btn:hover{transform:translateY(-1px)}
-a.btn.ghost{background:var(--card);color:var(--blue);border:1px solid var(--border);box-shadow:none}
-.meta{color:var(--muted);font-size:14px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:48px 0 10px}
-.stat{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px 14px;text-align:center;backdrop-filter:blur(12px)}
-.stat b{display:block;font-size:26px;letter-spacing:-.02em}
+:root{
+  --blue:#007aff;
+  --blue-soft:rgba(0,122,255,.12);
+  --indigo:#5e5ce6;
+  --mint:#30d158;
+  --text:#1d1d1f;
+  --muted:#6e6e73;
+  --bg:#f4f6fa;
+  --surface:rgba(255,255,255,.72);
+  --surface-strong:rgba(255,255,255,.88);
+  --solid:#ffffff;
+  --border:rgba(15,23,42,.07);
+  --border-hover:rgba(0,122,255,.28);
+  --inner-glow:inset 0 1px 0 rgba(255,255,255,.85);
+  --shadow-sm:0 4px 20px rgba(15,23,42,.05),0 1px 3px rgba(15,23,42,.04);
+  --shadow-md:0 18px 48px rgba(15,35,85,.09),0 4px 14px rgba(15,23,42,.04);
+  --shadow-lg:0 30px 80px rgba(0,80,180,.14),0 8px 24px rgba(15,23,42,.06);
+  --code-bg:#16181d;
+  --ease:cubic-bezier(.22,1,.36,1);
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --blue:#0a84ff;
+    --blue-soft:rgba(10,132,255,.18);
+    --indigo:#7d7aff;
+    --text:#f5f5f7;
+    --muted:#98989f;
+    --bg:#08090d;
+    --surface:rgba(28,30,36,.68);
+    --surface-strong:rgba(36,38,46,.86);
+    --solid:#1c1d22;
+    --border:rgba(255,255,255,.09);
+    --border-hover:rgba(10,132,255,.42);
+    --inner-glow:inset 0 1px 0 rgba(255,255,255,.08);
+    --shadow-sm:0 4px 20px rgba(0,0,0,.3);
+    --shadow-md:0 18px 48px rgba(0,0,0,.45);
+    --shadow-lg:0 32px 84px rgba(0,0,0,.62);
+    --code-bg:#0d0e12;
+  }
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  font-family:-apple-system,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+
+/* 柔和流动背景极光 */
+.ambient{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.orb{
+  position:absolute;border-radius:50%;filter:blur(80px);opacity:.55;
+  will-change:transform;
+}
+.orb1{
+  width:560px;height:560px;left:-8%;top:-14%;
+  background:radial-gradient(circle,rgba(0,122,255,.28),transparent 70%);
+  animation:drift1 18s ease-in-out infinite alternate;
+}
+.orb2{
+  width:620px;height:620px;right:-10%;top:6%;
+  background:radial-gradient(circle,rgba(94,92,230,.22),transparent 70%);
+  animation:drift2 22s ease-in-out infinite alternate;
+}
+.orb3{
+  width:500px;height:500px;left:35%;bottom:-18%;
+  background:radial-gradient(circle,rgba(48,209,88,.14),transparent 70%);
+  animation:drift3 24s ease-in-out infinite alternate;
+}
+@keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(60px,45px) scale(1.12)}}
+@keyframes drift2{from{transform:translate(0,0) scale(1)}to{transform:translate(-55px,65px) scale(1.08)}}
+@keyframes drift3{from{transform:translate(0,0) scale(1)}to{transform:translate(40px,-50px) scale(1.15)}}
+
+/* 顶部导航 */
+nav{
+  position:sticky;top:0;z-index:40;
+  backdrop-filter:saturate(180%) blur(22px);
+  -webkit-backdrop-filter:saturate(180%) blur(22px);
+  background:rgba(244,246,250,.65);
+  border-bottom:1px solid transparent;
+  transition:background .3s var(--ease),border-color .3s var(--ease),box-shadow .3s var(--ease);
+}
+@media(prefers-color-scheme:dark){nav{background:rgba(8,9,13,.65)}}
+nav.scrolled{
+  background:var(--surface-strong);
+  border-bottom-color:var(--border);
+  box-shadow:0 6px 24px rgba(0,0,0,.04);
+}
+nav .in{max-width:1100px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:22px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;text-decoration:none;color:var(--text)}
+.brand img{width:30px;height:30px;border-radius:8px;box-shadow:0 2px 8px rgba(0,122,255,.22)}
+.brand b{font-size:17px;letter-spacing:-.02em}
+nav a.link{
+  color:var(--muted);text-decoration:none;font-size:14px;font-weight:500;
+  padding:6px 10px;border-radius:980px;transition:color .2s,background .2s;
+}
+nav a.link:hover,nav a.link.active{color:var(--blue);background:var(--blue-soft)}
+nav a.dl{
+  background:linear-gradient(180deg,#1a8cff,var(--blue));
+  color:#fff;text-decoration:none;padding:7px 17px;border-radius:980px;
+  font-size:14px;font-weight:600;
+  box-shadow:0 4px 14px rgba(0,122,255,.32);
+  transition:transform .2s var(--ease),box-shadow .2s var(--ease);
+}
+nav a.dl:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,122,255,.4)}
+
+main{position:relative;max-width:1100px;margin:0 auto;padding:0 24px 96px}
+
+/* Hero */
+.hero{text-align:center;padding:74px 0 28px}
+.pill{
+  display:inline-flex;align-items:center;gap:8px;
+  background:var(--surface-strong);border:1px solid var(--border);
+  box-shadow:var(--shadow-sm),var(--inner-glow);
+  padding:6px 14px;border-radius:980px;font-size:13px;color:var(--muted);
+  margin-bottom:26px;backdrop-filter:blur(14px);
+}
+.pulse{
+  width:8px;height:8px;border-radius:50%;background:var(--mint);
+  box-shadow:0 0 0 0 rgba(48,209,88,.55);
+  animation:pulse 2.2s infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(48,209,88,.55)}
+  70%{box-shadow:0 0 0 8px rgba(48,209,88,0)}
+  100%{box-shadow:0 0 0 0 rgba(48,209,88,0)}
+}
+.icon-wrap{
+  position:relative;display:inline-block;
+  animation:floatIcon 5.5s ease-in-out infinite;
+  transition:transform .35s var(--ease);
+}
+.icon-wrap::before{
+  content:"";position:absolute;inset:-14px;border-radius:42px;
+  background:radial-gradient(circle,rgba(0,122,255,.32),rgba(94,92,230,.12) 55%,transparent 75%);
+  filter:blur(18px);z-index:-1;
+}
+.hero img.icon{
+  width:128px;height:128px;border-radius:30px;display:block;
+  box-shadow:0 20px 50px rgba(0,80,190,.24),0 2px 6px rgba(0,0,0,.08);
+}
+@keyframes floatIcon{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+
+h1{
+  font-size:clamp(46px,7vw,72px);line-height:1.04;margin:24px 0 14px;
+  letter-spacing:-.035em;font-weight:700;
+}
+.grad{
+  background:linear-gradient(120deg,var(--blue),var(--indigo),#32ade6,var(--blue));
+  background-size:220% 220%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:shimmer 8s ease infinite;
+}
+@keyframes shimmer{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.tagline{font-size:clamp(19px,2.4vw,24px);font-weight:600;margin:0 0 8px;letter-spacing:-.015em}
+.en{color:var(--muted);margin:0 0 34px;font-size:15.5px}
+
+.btns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+a.btn{
+  display:inline-flex;align-items:center;gap:8px;
+  background:linear-gradient(180deg,#1a8cff,var(--blue));
+  color:#fff;text-decoration:none;padding:13px 30px;border-radius:980px;
+  font-weight:600;font-size:15.5px;
+  box-shadow:0 10px 28px rgba(0,122,255,.34),inset 0 1px 0 rgba(255,255,255,.35);
+  transition:transform .25s var(--ease),box-shadow .25s var(--ease);
+}
+a.btn:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(0,122,255,.42)}
+a.btn:active{transform:translateY(0) scale(.98)}
+a.btn.ghost{
+  background:var(--surface-strong);color:var(--text);
+  border:1px solid var(--border);box-shadow:var(--shadow-sm),var(--inner-glow);
+  backdrop-filter:blur(14px);
+}
+a.btn.ghost:hover{border-color:var(--border-hover);color:var(--blue);box-shadow:var(--shadow-md)}
+.meta{color:var(--muted);font-size:13.5px}
+
+/* 指标卡片 */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin:52px 0 8px}
+.stat{
+  background:var(--surface);border:1px solid var(--border);border-radius:22px;
+  padding:22px 16px;text-align:center;
+  backdrop-filter:blur(18px);box-shadow:var(--shadow-sm),var(--inner-glow);
+  transition:transform .3s var(--ease),box-shadow .3s var(--ease),border-color .3s;
+}
+.stat:hover{transform:translateY(-4px);box-shadow:var(--shadow-md);border-color:var(--border-hover)}
+.stat b{display:block;font-size:28px;letter-spacing:-.025em;margin-bottom:2px}
 .stat span{color:var(--muted);font-size:13.5px}
-section{padding:72px 0 8px}
-.kicker{color:var(--blue);font-weight:700;font-size:14px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 8px}
-h2.title{font-size:40px;letter-spacing:-.025em;margin:0 0 12px;line-height:1.15}
-.lead{color:var(--muted);font-size:17.5px;max-width:680px;margin:0 0 36px}
-.split{display:grid;grid-template-columns:1fr 1.15fr;gap:44px;align-items:center}
-.split.rev{grid-template-columns:1.15fr 1fr}
-.feats{list-style:none;margin:0;padding:0;display:grid;gap:16px}
-.feats li{display:flex;gap:14px}
-.feats .ic{flex:none;width:38px;height:38px;border-radius:11px;color:#fff;display:flex;align-items:center;justify-content:center}
+
+/* 通用区块 */
+section{padding:86px 0 10px}
+.kicker{
+  display:inline-flex;align-items:center;gap:6px;
+  color:var(--blue);font-weight:700;font-size:13px;
+  letter-spacing:.08em;text-transform:uppercase;margin:0 0 10px;
+}
+h2.title{font-size:clamp(30px,4vw,42px);letter-spacing:-.028em;margin:0 0 12px;line-height:1.15}
+.lead{color:var(--muted);font-size:17px;max-width:680px;margin:0 0 40px}
+
+.split{display:grid;grid-template-columns:1fr 1.18fr;gap:46px;align-items:center}
+.split.rev{grid-template-columns:1.18fr 1fr}
+
+.feats{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.feats li{
+  display:flex;gap:14px;padding:14px 16px;border-radius:18px;
+  background:transparent;border:1px solid transparent;
+  transition:background .25s var(--ease),border-color .25s,transform .25s var(--ease),box-shadow .25s;
+}
+.feats li:hover{
+  background:var(--surface);border-color:var(--border);
+  box-shadow:var(--shadow-sm),var(--inner-glow);
+  transform:translateX(4px);
+}
+.feats .ic{
+  flex:none;width:40px;height:40px;border-radius:13px;color:#fff;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 6px 16px rgba(0,0,0,.12);
+}
 .feats .ic svg{width:20px;height:20px}
 .feats b{display:block;font-size:16px}
-.feats p{margin:2px 0 0;color:var(--muted);font-size:14.5px}
-.window{background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);backdrop-filter:blur(20px);overflow:hidden}
-.titlebar{display:flex;gap:8px;padding:13px 16px;border-bottom:1px solid var(--border);align-items:center}
-.dot{width:12px;height:12px;border-radius:50%}
-.titlebar span.t{margin-left:8px;color:var(--muted);font-size:13px}
-.shot{position:relative;height:320px;background:linear-gradient(135deg,#a8d8ff,#d6ecff 45%,#eef7ff)}
-@media(prefers-color-scheme:dark){.shot{background:linear-gradient(135deg,#0b2a4a,#123a63 50%,#1b4a7a)}}
-.sel{position:absolute;left:11%;top:17%;width:58%;height:62%;border:2px solid var(--blue);border-radius:6px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
-.sel .size{position:absolute;top:-32px;left:0;background:rgba(0,0,0,.78);color:#fff;font-size:12px;padding:2px 10px;border-radius:980px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.sel .rect{position:absolute;left:8%;top:15%;width:38%;height:34%;border:3px solid #ff3b30;border-radius:4px}
-.sel .ell{position:absolute;left:14%;bottom:12%;width:26%;height:30%;border:3px solid #30d158;border-radius:50%}
-.sel .arrow{position:absolute;right:9%;bottom:20%;width:34%;height:3px;background:#ff9500;transform:rotate(-24deg);transform-origin:right;border-radius:2px}
-.sel .arrow::after{content:"";position:absolute;right:-1px;top:-6px;border:7px solid transparent;border-left:12px solid #ff9500}
-.sel .badge{position:absolute;right:8%;top:10%;width:25px;height:25px;border-radius:50%;background:#ff3b30;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
-.sel .mosaic{position:absolute;right:26%;top:14%;width:20%;height:22%;border-radius:3px;background:repeating-conic-gradient(#8e8e93 0% 25%,#c7c7cc 0% 50%) 0 0/14px 14px}
-.toolbar{display:flex;gap:6px;justify-content:center;padding:12px;flex-wrap:wrap}
-.tool{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
-.tool.on{background:rgba(0,122,255,.13);color:var(--blue)}
-.tool svg{width:20px;height:20px}
-.tools-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
-.chip{background:var(--card);border:1px solid var(--border);border-radius:980px;padding:5px 14px;font-size:13.5px;color:var(--muted)}
-.desktop{position:relative;height:360px;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);background:linear-gradient(150deg,#5e5ce6,#007aff 55%,#64d2ff)}
-.desktop::after{content:"";position:absolute;left:0;right:0;bottom:0;height:52px;background:rgba(255,255,255,.22);backdrop-filter:blur(14px)}
-.pin{position:absolute;background:var(--solid);border-radius:12px;box-shadow:0 16px 44px rgba(0,0,0,.35);padding:12px;color:#1d1d1f}
-.pin .thumb{border-radius:8px;margin-bottom:8px}
+.feats p{margin:3px 0 0;color:var(--muted);font-size:14.5px}
+
+/* 演示窗口 */
+.window{
+  background:var(--surface-strong);border:1px solid var(--border);
+  border-radius:22px;box-shadow:var(--shadow-lg),var(--inner-glow);
+  backdrop-filter:blur(24px);overflow:hidden;
+  transition:transform .35s var(--ease),box-shadow .35s var(--ease);
+}
+.window:hover{transform:translateY(-3px)}
+.titlebar{
+  display:flex;gap:8px;padding:13px 16px;
+  border-bottom:1px solid var(--border);align-items:center;
+}
+.dot{width:11px;height:11px;border-radius:50%}
+.titlebar span.t{margin-left:8px;color:var(--muted);font-size:12.5px;font-weight:500}
+.titlebar span.hint{
+  margin-left:auto;font-size:11.5px;color:var(--blue);
+  background:var(--blue-soft);padding:2px 9px;border-radius:980px;font-weight:500;
+}
+
+/* 截图交互画布 */
+.shot{
+  position:relative;height:330px;overflow:hidden;
+  background:
+    radial-gradient(circle at 20% 25%,rgba(255,255,255,.55),transparent 50%),
+    linear-gradient(135deg,#b8dcff,#dceeff 48%,#f1f8ff);
+}
+@media(prefers-color-scheme:dark){
+  .shot{
+    background:
+      radial-gradient(circle at 20% 25%,rgba(10,132,255,.22),transparent 50%),
+      linear-gradient(135deg,#0d2138,#122d4c 50%,#18395e);
+  }
+}
+/* 模拟底层网页卡片内容，让截图画布看起来真实柔和 */
+.mock-ui{
+  position:absolute;inset:18px;border-radius:14px;
+  background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.7);
+  padding:16px 18px;display:grid;gap:10px;align-content:start;
+}
+@media(prefers-color-scheme:dark){
+  .mock-ui{background:rgba(20,24,34,.72);border-color:rgba(255,255,255,.1)}
+}
+.mock-bar{height:10px;width:36%;border-radius:980px;background:rgba(0,122,255,.22)}
+.mock-line{height:8px;border-radius:980px;background:rgba(120,130,150,.18)}
+.mock-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.mock-card{height:86px;border-radius:10px;background:rgba(120,130,150,.12)}
+
+.sel{
+  position:absolute;left:10%;top:15%;width:72%;height:68%;
+  border:2px solid var(--blue);border-radius:10px;
+  box-shadow:0 0 0 999px rgba(10,16,28,.24);
+  transition:box-shadow .35s var(--ease);
+}
+.sel .size{
+  position:absolute;top:-32px;left:0;
+  background:rgba(24,24,28,.86);color:#fff;font-size:11.5px;
+  padding:3px 10px;border-radius:980px;font-variant-numeric:tabular-nums;
+  backdrop-filter:blur(8px);
+}
+/* 标注元素 */
+.ann{position:absolute;transition:opacity .35s var(--ease),transform .35s var(--ease),filter .35s}
+.ann.dimmed{opacity:.22;filter:saturate(.4)}
+.ann.focus{opacity:1;transform:scale(1.03)}
+
+.ann-rect{
+  left:7%;top:14%;width:38%;height:34%;
+  border:2.5px solid #ff3b30;border-radius:7px;
+  box-shadow:0 4px 16px rgba(255,59,48,.18);
+}
+.ann-spot{
+  left:10%;bottom:12%;width:36%;height:36%;
+  border:2px solid rgba(255,255,255,.95);border-radius:9px;
+  box-shadow:0 0 12px rgba(255,255,255,.65);
+  transition:box-shadow .4s var(--ease),opacity .35s;
+}
+.sel.spotlight-on .ann-spot{
+  box-shadow:0 0 0 600px rgba(0,0,0,.52),0 0 14px rgba(255,255,255,.85);
+}
+.ann-mosaic{
+  right:20%;top:14%;width:24%;height:24%;border-radius:6px;
+  background:repeating-conic-gradient(rgba(142,142,147,.75) 0% 25%,rgba(209,209,214,.75) 0% 50%) 0 0/12px 12px;
+  backdrop-filter:blur(4px);
+}
+.ann-arrow{
+  right:10%;bottom:24%;width:34%;height:4px;
+  background:linear-gradient(90deg,#ffb340,#ff9500);
+  transform:rotate(-22deg);transform-origin:right;border-radius:980px;
+}
+.ann-arrow::after{
+  content:"";position:absolute;right:-3px;top:-6px;
+  border:8px solid transparent;border-left:13px solid #ff9500;
+}
+.ann-text{
+  left:50%;top:50%;font-size:13px;font-weight:700;color:#007aff;
+  background:rgba(255,255,255,.82);padding:2px 8px;border-radius:6px;
+  box-shadow:0 2px 8px rgba(0,0,0,.08);
+}
+@media(prefers-color-scheme:dark){.ann-text{background:rgba(20,24,34,.88);color:#409cff}}
+.ann-badge{
+  right:6%;top:10%;width:26px;height:26px;border-radius:50%;
+  background:linear-gradient(135deg,#ff5e57,#ff3b30);color:#fff;
+  font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 12px rgba(255,59,48,.35);
+}
+
+/* 可点击工具栏 */
+.toolbar{
+  display:flex;gap:6px;justify-content:center;padding:12px 14px;flex-wrap:wrap;
+  border-top:1px solid var(--border);background:var(--surface);
+}
+.tool{
+  width:38px;height:38px;border-radius:11px;border:none;background:transparent;
+  display:flex;align-items:center;justify-content:center;color:var(--muted);
+  cursor:pointer;transition:background .2s,color .2s,transform .2s var(--ease);
+}
+.tool:hover{background:var(--blue-soft);color:var(--blue);transform:translateY(-1px)}
+.tool.on{background:var(--blue-soft);color:var(--blue);box-shadow:inset 0 0 0 1px rgba(0,122,255,.22)}
+.tool svg{width:19px;height:19px}
+.tools-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chip{
+  background:var(--surface);border:1px solid var(--border);border-radius:980px;
+  padding:5px 13px;font-size:13px;color:var(--muted);
+  backdrop-filter:blur(10px);transition:border-color .2s,color .2s,transform .2s;
+}
+.chip:hover{border-color:var(--border-hover);color:var(--blue);transform:translateY(-1px)}
+
+/* 贴图可拖拽桌面 */
+.desktop{
+  position:relative;height:380px;border-radius:22px;overflow:hidden;
+  box-shadow:var(--shadow-lg);
+  background:
+    radial-gradient(circle at 80% 15%,rgba(100,210,255,.55),transparent 45%),
+    radial-gradient(circle at 18% 82%,rgba(94,92,230,.55),transparent 50%),
+    linear-gradient(145deg,#3b5bdb,#007aff 52%,#5ac8fa);
+  user-select:none;
+}
+.desktop-dock{
+  position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:12px;
+  padding:7px 14px;border-radius:980px;
+  background:rgba(255,255,255,.24);border:1px solid rgba(255,255,255,.32);
+  backdrop-filter:blur(16px);color:#fff;font-size:12px;z-index:20;
+}
+.desktop-dock input[type=range]{width:96px;accent-color:#fff;cursor:pointer}
+.pin{
+  position:absolute;background:var(--solid);border-radius:14px;
+  box-shadow:0 16px 40px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.25);
+  padding:12px;color:var(--text);cursor:grab;
+  transition:box-shadow .25s var(--ease),transform .25s var(--ease);
+  touch-action:none;
+}
+.pin:hover{box-shadow:0 24px 54px rgba(0,0,0,.36),0 0 0 1.5px rgba(255,255,255,.55)}
+.pin.dragging{cursor:grabbing;box-shadow:0 28px 64px rgba(0,0,0,.44)}
+.pin .thumb{border-radius:9px;margin-bottom:8px}
 .pin b{font-size:13.5px;display:block}
-.pin span{font-size:12.5px;color:#6e6e73}
-.pin1{left:7%;top:9%;width:46%;transform:rotate(-2deg)}
-.pin1 .thumb{height:104px;background:linear-gradient(135deg,#30d158,#64d2ff)}
-.pin2{right:6%;top:20%;width:38%;transform:rotate(2.5deg)}
-.pin2 .thumb{height:76px;background:linear-gradient(135deg,#ff9500,#ff6482)}
-.pin3{left:34%;bottom:17%;width:42%;transform:rotate(-1deg)}
-.clip{max-width:560px;margin:0 auto}
-.search{margin:16px 16px 8px;background:var(--bg);border:1px solid var(--border);border-radius:11px;padding:10px 14px;color:var(--muted);font-size:14.5px}
-.rows{padding:6px 10px 14px;display:grid;gap:4px}
-.row{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:11px;font-size:14.5px}
-.row.on{background:rgba(0,122,255,.13)}
-.row .th{flex:none;width:44px;height:34px;border-radius:7px}
-.row small{display:block;color:var(--muted);font-size:12.5px}
-.row .when{margin-left:auto;color:var(--muted);font-size:12.5px;flex:none}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:24px;backdrop-filter:blur(12px)}
-.card h3{margin:0 0 6px;font-size:16.5px}
+.pin span{font-size:12px;color:var(--muted)}
+.pin1{left:7%;top:10%;width:45%;transform:rotate(-1.8deg)}
+.pin1 .thumb{height:98px;background:linear-gradient(135deg,#30d158,#64d2ff)}
+.pin2{right:6%;top:18%;width:38%;transform:rotate(2deg)}
+.pin2 .thumb{height:72px;background:linear-gradient(135deg,#ff9f0a,#ff375f)}
+.pin3{left:28%;bottom:21%;width:44%;transform:rotate(-.8deg)}
+
+/* 剪切板可搜索演示 */
+.clip{max-width:560px;margin:0 auto;width:100%}
+.search-box{
+  display:flex;align-items:center;gap:8px;margin:14px 14px 8px;
+  background:var(--bg);border:1px solid var(--border);border-radius:12px;
+  padding:8px 13px;transition:border-color .2s,box-shadow .2s;
+}
+.search-box:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.search-box input{
+  border:none;outline:none;background:transparent;color:var(--text);
+  font-size:14px;width:100%;font-family:inherit;
+}
+.rows{padding:4px 10px 12px;display:grid;gap:4px}
+.row{
+  display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;
+  font-size:14px;cursor:pointer;
+  transition:background .18s var(--ease),transform .18s var(--ease);
+}
+.row:hover{background:rgba(120,130,150,.08)}
+.row.on{background:var(--blue-soft)}
+.row .th{flex:none;width:44px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted)}
+.row small{display:block;color:var(--muted);font-size:12px}
+.row .when{margin-left:auto;color:var(--muted);font-size:12px;flex:none}
+.clip-toast{
+  margin:0 14px 12px;padding:7px 12px;border-radius:10px;
+  background:var(--blue-soft);color:var(--blue);font-size:12.5px;font-weight:500;
+  text-align:center;opacity:0;transform:translateY(4px);
+  transition:opacity .25s,transform .25s;pointer-events:none;
+}
+.clip-toast.show{opacity:1;transform:translateY(0)}
+
+/* 卡片网格 */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:18px}
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:22px;
+  padding:26px;backdrop-filter:blur(16px);box-shadow:var(--shadow-sm),var(--inner-glow);
+  transition:transform .3s var(--ease),box-shadow .3s var(--ease),border-color .3s;
+}
+.card:hover{transform:translateY(-4px);box-shadow:var(--shadow-md);border-color:var(--border-hover)}
+.card h3{margin:0 0 8px;font-size:16.5px}
 .card p{margin:0;color:var(--muted);font-size:14.5px}
+
+/* 快捷键卡片 */
 .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
-.key{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:22px;text-align:center;backdrop-filter:blur(12px)}
-.key b{display:block;margin-bottom:10px;font-size:16px}
-.key p{margin:10px 0 0;color:var(--muted);font-size:13.5px}
-kbd{font-family:inherit;background:var(--solid);border:1px solid var(--border);border-bottom-width:2.5px;border-radius:7px;padding:3px 10px;font-size:15px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;counter-reset:step}
-.step{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:24px;backdrop-filter:blur(12px)}
-.step::before{counter-increment:step;content:counter(step);display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;font-weight:700;margin-bottom:14px}
-.step h3{margin:0 0 6px;font-size:16.5px}.step p{margin:0;color:var(--muted);font-size:14.5px}
-pre{background:var(--code);color:#f5f5f7;border-radius:14px;padding:18px 20px;overflow-x:auto;font-size:14px;line-height:1.7}
+.key{
+  background:var(--surface);border:1px solid var(--border);border-radius:22px;
+  padding:24px 20px;text-align:center;backdrop-filter:blur(16px);
+  box-shadow:var(--shadow-sm),var(--inner-glow);
+  transition:transform .28s var(--ease),box-shadow .28s var(--ease),border-color .28s;
+}
+.key:hover{transform:translateY(-4px);box-shadow:var(--shadow-md);border-color:var(--border-hover)}
+.key b{display:block;margin-bottom:12px;font-size:16px}
+.key p{margin:12px 0 0;color:var(--muted);font-size:13.5px}
+kbd{
+  display:inline-block;font-family:inherit;font-weight:600;
+  background:var(--solid);border:1px solid var(--border);
+  border-bottom-width:3px;border-radius:9px;
+  padding:4px 11px;font-size:15px;
+  box-shadow:0 2px 5px rgba(0,0,0,.06);
+  transition:transform .12s ease,border-bottom-width .12s ease;
+}
+.key:hover kbd{transform:translateY(-1px)}
+.key:active kbd{transform:translateY(2px);border-bottom-width:1px}
+
+/* 安装步骤 & 代码一键复制 */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;counter-reset:step}
+.step{
+  background:var(--surface);border:1px solid var(--border);border-radius:22px;
+  padding:24px;backdrop-filter:blur(16px);box-shadow:var(--shadow-sm),var(--inner-glow);
+  transition:transform .3s var(--ease),box-shadow .3s var(--ease);
+}
+.step:hover{transform:translateY(-3px);box-shadow:var(--shadow-md)}
+.step::before{
+  counter-increment:step;content:counter(step);
+  display:flex;align-items:center;justify-content:center;
+  width:34px;height:34px;border-radius:12px;
+  background:linear-gradient(135deg,var(--blue),var(--indigo));
+  color:#fff;font-weight:700;margin-bottom:14px;
+  box-shadow:0 6px 16px rgba(0,122,255,.28);
+}
+.step h3{margin:0 0 6px;font-size:16.5px}
+.step p{margin:0;color:var(--muted);font-size:14.5px}
+
+.code-wrap{position:relative;margin-top:18px}
+pre{
+  background:var(--code-bg);color:#f5f5f7;border-radius:16px;
+  padding:18px 84px 18px 20px;overflow-x:auto;font-size:13.8px;line-height:1.75;
+  box-shadow:var(--shadow-md);border:1px solid rgba(255,255,255,.07);margin:0;
+}
 pre code{font-family:"SF Mono",ui-monospace,Menlo,monospace}
-details{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 20px;margin-bottom:10px;backdrop-filter:blur(12px)}
-summary{cursor:pointer;font-weight:600}
+.copy-btn{
+  position:absolute;top:12px;right:12px;
+  background:rgba(255,255,255,.1);color:#f5f5f7;border:1px solid rgba(255,255,255,.14);
+  border-radius:9px;padding:5px 11px;font-size:12px;font-weight:500;cursor:pointer;
+  transition:background .2s,transform .15s;
+}
+.copy-btn:hover{background:rgba(255,255,255,.18)}
+.copy-btn.copied{background:rgba(48,209,88,.25);border-color:rgba(48,209,88,.45);color:#70f597}
+
+/* FAQ */
+details{
+  background:var(--surface);border:1px solid var(--border);border-radius:16px;
+  padding:16px 20px;margin-bottom:12px;backdrop-filter:blur(14px);
+  box-shadow:var(--shadow-sm),var(--inner-glow);
+  transition:border-color .2s,box-shadow .2s;
+}
+details[open]{border-color:var(--border-hover);box-shadow:var(--shadow-md)}
+summary{
+  cursor:pointer;font-weight:600;list-style:none;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+summary::-webkit-details-marker{display:none}
+summary::after{
+  content:"+";font-size:19px;font-weight:400;color:var(--muted);
+  transition:transform .25s var(--ease),color .2s;
+}
+details[open] summary::after{transform:rotate(45deg);color:var(--blue)}
 details p{color:var(--muted);margin:10px 0 2px;font-size:14.5px}
-.cta{text-align:center;padding:76px 0 10px}
-footer{border-top:1px solid var(--border);margin-top:70px;padding:28px 0 6px;color:var(--muted);font-size:14px;display:flex;gap:18px;flex-wrap:wrap}
+
+.cta{text-align:center;padding:84px 0 12px}
+footer{
+  border-top:1px solid var(--border);margin-top:76px;padding:28px 0 6px;
+  color:var(--muted);font-size:14px;display:flex;gap:18px;flex-wrap:wrap;
+}
 footer a{color:var(--blue);text-decoration:none}
+footer a:hover{text-decoration:underline}
 footer span{margin-right:auto}
-@media(max-width:820px){.split,.split.rev{grid-template-columns:1fr}h1{font-size:46px}h2.title{font-size:31px}nav a:not(.dl){display:none}.shot{height:250px}.desktop{height:300px}}
+
+/* 滚动柔和入场 */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.reveal.in{opacity:1;transform:translateY(0)}
+
+@media(max-width:860px){
+  .split,.split.rev{grid-template-columns:1fr}
+  nav a.link{display:none}
+  .shot{height:270px}
+  .desktop{height:320px}
+}
+@media(prefers-reduced-motion:reduce){
+  .orb,.icon-wrap,.grad,.pulse{animation:none}
+  .reveal{opacity:1;transform:none;transition:none}
+}
 </style>
 </head>
 <body>
-<div class="glow"></div>
-<nav><div class="in">
-<img src="https://raw.githubusercontent.com/wangx-wx/clipin/main/Assets/AppIcon-1024.png" alt="">
-<b>Clipin</b>
-<a href="#screenshot">截图</a><a href="#pin">贴图</a><a href="#clipboard">剪切板</a><a href="#shortcuts">快捷键</a><a href="#install">安装</a>
-<a href="https://github.com/wangx-wx/clipin">GitHub</a>
-<a class="dl" href="https://github.com/wangx-wx/clipin/releases">下载</a>
+<div class="ambient" aria-hidden="true">
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+</div>
+
+<nav id="topnav"><div class="in">
+  <a class="brand" href="#">
+    <img src="https://raw.githubusercontent.com/wangx-wx/clipin/main/Assets/AppIcon-1024.png" alt="">
+    <b>Clipin</b>
+  </a>
+  <a class="link" href="#screenshot">截图</a>
+  <a class="link" href="#pin">贴图</a>
+  <a class="link" href="#clipboard">剪切板</a>
+  <a class="link" href="#shortcuts">快捷键</a>
+  <a class="link" href="#install">安装</a>
+  <a class="link" href="https://github.com/wangx-wx/clipin">GitHub</a>
+  <a class="dl" href="https://github.com/wangx-wx/clipin/releases">下载</a>
 </div></nav>
+
 <main>
 <div class="hero">
-<img class="icon" src="https://raw.githubusercontent.com/wangx-wx/clipin/main/Assets/AppIcon-1024.png" alt="Clipin icon">
-<h1>Clip<span class="grad">in</span></h1>
-<p class="tagline">轻量、原生的 macOS 截图、贴图与剪切板历史</p>
-<p class="en">Screenshot · Pin to screen · Clipboard history — native, lightweight, local-only.</p>
-<div class="btns">
-<a class="btn" href="https://github.com/wangx-wx/clipin/releases">下载 DMG</a>
-<a class="btn ghost" href="https://github.com/wangx-wx/clipin">查看源码</a>
-</div>
-<p class="meta">macOS 14+ · Apple Silicon · Swift 6 + AppKit · MIT 开源</p>
-<div class="stats">
-<div class="stat"><b>≤45 MB</b><span>空闲常驻内存预算</span></div>
-<div class="stat"><b>0</b><span>第三方依赖</span></div>
-<div class="stat"><b>1:1</b><span>截图与贴图像素一致</span></div>
-<div class="stat"><b>本地</b><span>数据不联网、不上传</span></div>
-</div>
+  <div class="pill"><span class="pulse"></span>macOS 14+ 原生轻量工具 · MIT 开源</div><br>
+  <div class="icon-wrap" id="heroIcon">
+    <img class="icon" src="https://raw.githubusercontent.com/wangx-wx/clipin/main/Assets/AppIcon-1024.png" alt="Clipin icon">
+  </div>
+  <h1>Clip<span class="grad">in</span></h1>
+  <p class="tagline">轻量、原生的 macOS 截图、贴图与剪切板历史</p>
+  <p class="en">Screenshot · Pin to screen · Clipboard history — native, lightweight, local-only.</p>
+  <div class="btns">
+    <a class="btn" href="https://github.com/wangx-wx/clipin/releases">下载 DMG</a>
+    <a class="btn ghost" href="https://github.com/wangx-wx/clipin">查看源码</a>
+  </div>
+  <p class="meta">Apple Silicon · Swift 6 + AppKit · 零第三方依赖</p>
+  <div class="stats">
+    <div class="stat reveal"><b>≤45 MB</b><span>空闲常驻内存预算</span></div>
+    <div class="stat reveal"><b>0</b><span>第三方依赖</span></div>
+    <div class="stat reveal"><b>1:1</b><span>截图与贴图像素一致</span></div>
+    <div class="stat reveal"><b>本地优先</b><span>数据只存本机，不上传</span></div>
+  </div>
 </div>
 
-<section id="screenshot">
-<p class="kicker">Screenshot</p>
-<h2 class="title">截图，框完就能标</h2>
-<p class="lead">两种截图方式覆盖日常：快速截图框选松开即复制；自定义截图悬停识别窗口，原地进入标注编辑。</p>
-<div class="split">
-<ul class="feats">
-<li><span class="ic" style="background:linear-gradient(135deg,#007aff,#5e5ce6)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/></svg></span><div><b>快速截图 ⌥1</b><p>框选松开即复制到剪切板，框选时显示实际像素尺寸，不打断手头工作。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#64d2ff,#007aff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg></span><div><b>窗口识别 ⌥2</b><p>悬停自动高亮整个窗口，单击选窗，拖动切换自由框选；选区四边四角可调。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#ff9500,#ff3b30)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z"/></svg></span><div><b>标注齐全</b><p>全部工具支持自定义颜色、撤销/重做，标注可选中移动、删除，编号自动递增。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/></svg></span><div><b>复制 / 贴图 / 保存</b><p>完成可复制、直接贴图或保存 PNG，也可开启自动保存到指定目录。</p></div></li>
-</ul>
-<div>
-<div class="window">
-<div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">自定义截图</span></div>
-<div class="shot"><div class="sel"><span class="size">1280 × 800</span><span class="rect"></span><span class="ell"></span><span class="mosaic"></span><span class="arrow"></span><span class="badge">1</span></div></div>
-<div class="toolbar">
-<span class="tool on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"/></svg></span>
-<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/></svg></span>
-<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 19L19 5M13 5h6v6"/></svg></span>
-<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17c3-6 6 2 9-4s6 2 9-4"/></svg></span>
-<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></span>
-<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg></span>
-<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/><rect x="13" y="4" width="7" height="7" opacity=".45"/><rect x="4" y="13" width="7" height="7" opacity=".45"/></svg></span>
-</div>
-</div>
-<div class="tools-row"><span class="chip">矩形</span><span class="chip">圆角矩形</span><span class="chip">椭圆</span><span class="chip">聚光灯</span><span class="chip">箭头</span><span class="chip">直线</span><span class="chip">波浪线</span><span class="chip">画笔</span><span class="chip">文字</span><span class="chip">编号</span><span class="chip">马赛克 · 像素/模糊/纯色</span></div>
-</div>
-</div>
+<section id="screenshot" class="reveal">
+  <p class="kicker">Screenshot</p>
+  <h2 class="title">截图，框完就能标</h2>
+  <p class="lead">两种截图方式覆盖日常：快速截图框选松开即复制；自定义截图悬停识别窗口，原地进入标注编辑。</p>
+  <div class="split">
+    <ul class="feats">
+      <li><span class="ic" style="background:linear-gradient(135deg,#007aff,#5e5ce6)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/></svg></span><div><b>快速截图 ⌥1</b><p>框选松开即复制到剪切板，框选时显示实际像素尺寸，不打断手头工作。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#64d2ff,#007aff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg></span><div><b>窗口识别 ⌥2</b><p>悬停自动高亮整个窗口，单击选窗，拖动切换自由框选；选区四边四角可调。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#ff9500,#ff3b30)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z"/></svg></span><div><b>标注齐全</b><p>支持矩形、圆角矩形、聚光灯、多样式箭头、画笔、文字、编号与三类马赛克，撤销/重做顺手。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/></svg></span><div><b>复制 / 贴图 / 保存</b><p>完成可复制、原位贴图或保存 PNG，也可开启自动保存到指定目录。</p></div></li>
+    </ul>
+    <div>
+      <div class="window">
+        <div class="titlebar">
+          <span class="dot" style="background:#ff5f57"></span>
+          <span class="dot" style="background:#febc2e"></span>
+          <span class="dot" style="background:#28c840"></span>
+          <span class="t">自定义截图预览</span>
+          <span class="hint" id="toolHint">点击下方工具体验</span>
+        </div>
+        <div class="shot">
+          <div class="mock-ui" aria-hidden="true">
+            <div class="mock-bar"></div>
+            <div class="mock-line" style="width:76%"></div>
+            <div class="mock-line" style="width:58%"></div>
+            <div class="mock-cards"><div class="mock-card"></div><div class="mock-card"></div></div>
+          </div>
+          <div class="sel" id="demoSel">
+            <span class="size">1280 × 800</span>
+            <span class="ann ann-rect" data-tool="rect"></span>
+            <span class="ann ann-spot" data-tool="spot"></span>
+            <span class="ann ann-mosaic" data-tool="mosaic"></span>
+            <span class="ann ann-arrow" data-tool="arrow"></span>
+            <span class="ann ann-text" data-tool="text">重点说明</span>
+            <span class="ann ann-badge" data-tool="badge">1</span>
+          </div>
+        </div>
+        <div class="toolbar" id="demoToolbar" role="tablist" aria-label="标注工具演示">
+          <button class="tool on" data-tool="all" title="全部标注"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l7 17 2.5-6.5L20 12 4 4z"/></svg></button>
+          <button class="tool" data-tool="rect" title="矩形框"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"/></svg></button>
+          <button class="tool" data-tool="spot" title="聚光灯"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></button>
+          <button class="tool" data-tool="arrow" title="箭头"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 19L19 5M13 5h6v6"/></svg></button>
+          <button class="tool" data-tool="text" title="文字"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></button>
+          <button class="tool" data-tool="badge" title="编号"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg></button>
+          <button class="tool" data-tool="mosaic" title="马赛克"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/><rect x="13" y="4" width="7" height="7" opacity=".45"/><rect x="4" y="13" width="7" height="7" opacity=".45"/></svg></button>
+        </div>
+      </div>
+      <div class="tools-row">
+        <span class="chip">矩形</span><span class="chip">圆角矩形</span><span class="chip">聚光灯</span><span class="chip">箭头 / 直线 / 波浪线</span><span class="chip">画笔</span><span class="chip">文字</span><span class="chip">编号</span><span class="chip">马赛克 · 像素/模糊/纯色</span>
+      </div>
+    </div>
+  </div>
 </section>
 
-<section id="pin">
-<p class="kicker">Pin to screen</p>
-<h2 class="title">贴图，钉在眼前</h2>
-<p class="lead">把图片或文字钉在屏幕上对照着看，全屏应用之上也置顶。截图贴图贴在选区原位，像素逐像素一致，Retina 下不模糊、不缩放。</p>
-<div class="split rev">
-<div class="desktop">
-<div class="pin pin1"><div class="thumb"></div><b>设计稿对照</b><span>原位原尺寸贴回</span></div>
-<div class="pin pin2"><div class="thumb"></div><b>参考图</b><span>滚轮缩放</span></div>
-<div class="pin pin3"><b>会议纪要要点</b><span>纯文本也能贴 · ⌘+滚轮调透明度</span></div>
-</div>
-<ul class="feats">
-<li><span class="ic" style="background:linear-gradient(135deg,#ff9500,#ff3b30)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7zM12 16v5"/></svg></span><div><b>多张独立置顶</b><p>剪切板图片、纯文本、编辑完成的截图、历史条目都能贴，每张独立拖动。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#bf5af2,#ff6482)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span><div><b>手势简单</b><p>滚轮缩放，⌘+滚轮调透明度（10%–100%），双击直接关闭。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#007aff,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z"/></svg></span><div><b>右键再编辑</b><p>贴图可再次标注，编辑完成回贴原位；可复制、开关阴影、按原图实际像素保存 PNG。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><div><b>退出不恢复</b><p>不留痕迹，重启干干净净——贴图是临时对照工具，不是收藏夹。</p></div></li>
-</ul>
-</div>
+<section id="pin" class="reveal">
+  <p class="kicker">Pin to screen</p>
+  <h2 class="title">贴图，钉在眼前</h2>
+  <p class="lead">把图片或文字钉在屏幕上对照着看，全屏应用之上也置顶。截图贴图贴在选区原位，像素逐像素一致；试试直接拖动下面的贴图卡片。</p>
+  <div class="split rev">
+    <div class="desktop" id="pinDesktop">
+      <div class="pin pin1" data-pin><div class="thumb"></div><b>设计稿对照</b><span>拖拽试试 · 原位原尺寸</span></div>
+      <div class="pin pin2" data-pin><div class="thumb"></div><b>参考图</b><span>点击置顶 · 滚轮缩放</span></div>
+      <div class="pin pin3" data-pin><b>会议纪要要点</b><span>纯文本也能贴 · 可调透明度</span></div>
+      <div class="desktop-dock">
+        <span>贴图透明度</span>
+        <input id="pinOpacity" type="range" min="25" max="100" value="100" aria-label="调整贴图透明度">
+        <span id="pinOpacityVal">100%</span>
+      </div>
+    </div>
+    <ul class="feats">
+      <li><span class="ic" style="background:linear-gradient(135deg,#ff9500,#ff3b30)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7zM12 16v5"/></svg></span><div><b>多张独立置顶</b><p>剪切板图片、纯文本、编辑完成的截图、历史条目都能贴，同内容自动防重不堆叠。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#bf5af2,#ff6482)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span><div><b>手势简单</b><p>滚轮缩放，⌘+滚轮调透明度（10%–100%），双击直接关闭。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#007aff,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z"/></svg></span><div><b>右键再编辑</b><p>贴图可再次标注，编辑完成回贴原位；可复制、开关阴影、按原图实际像素保存 PNG。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><div><b>退出不恢复</b><p>不留痕迹，重启干干净净——贴图是临时对照工具，不是收藏夹。</p></div></li>
+    </ul>
+  </div>
 </section>
 
-<section id="clipboard">
-<p class="kicker">Clipboard history</p>
-<h2 class="title">剪切板，找回复制过的一切</h2>
-<p class="lead">文字与图片历史，默认保留 50 条（可调），去重置顶。屏幕居中面板，搜索加键盘流，选中自动粘贴回原输入框。</p>
-<div class="split">
-<ul class="feats">
-<li><span class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 016 0M9 11h6M9 15h4"/></svg></span><div><b>文字 + 图片</b><p>富文本只存纯文字，不记录文件；图片按哈希去重，缩略图按需生成。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#007aff,#5e5ce6)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><div><b>搜索与键盘流</b><p>⇧⌘V 呼出，输入即搜，方向键选择，回车粘贴，全程不用鼠标。</p></div></li>
-<li><span class="ic" style="background:linear-gradient(135deg,#ff9500,#ff6482)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></span><div><b>敏感内容不记录</b><p>密码管理器标记的敏感/临时剪切板内容直接跳过；可暂停记录、删单条、清空。</p></div></li>
-</ul>
-<div class="window clip">
-<div class="search">⌕&nbsp; 搜索剪切板历史…</div>
-<div class="rows">
-<div class="row on"><span class="th" style="background:linear-gradient(135deg,#007aff,#64d2ff)"></span><div>截图 1280 × 800<small>图片 · 已贴图</small></div><span class="when">刚刚</span></div>
-<div class="row"><span class="th" style="background:var(--bg);border:1px solid var(--border)"></span><div>会议纪要：周五前交付 v0.1.0<small>文字</small></div><span class="when">5 分钟前</span></div>
-<div class="row"><span class="th" style="background:linear-gradient(135deg,#30d158,#a8e063)"></span><div>设计稿 v2.png<small>图片</small></div><span class="when">1 小时前</span></div>
-<div class="row"><span class="th" style="background:var(--bg);border:1px solid var(--border)"></span><div>https://wangx-wx.github.io/clipin/<small>文字</small></div><span class="when">昨天</span></div>
-</div>
-</div>
-</div>
+<section id="clipboard" class="reveal">
+  <p class="kicker">Clipboard history</p>
+  <h2 class="title">剪切板，找回复制过的一切</h2>
+  <p class="lead">文字与图片历史，默认保留 50 条（可调），去重置顶。屏幕居中面板，支持实时搜索与键盘流，试试在右侧直接输入关键词。</p>
+  <div class="split">
+    <ul class="feats">
+      <li><span class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 016 0M9 11h6M9 15h4"/></svg></span><div><b>文字 + 图片</b><p>富文本只存纯文字，不记录文件；图片按哈希去重，缩略图按需生成。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#007aff,#5e5ce6)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><div><b>搜索与键盘流</b><p>⇧⌘V 呼出，输入即搜，方向键选择，回车粘贴，全程不用鼠标。</p></div></li>
+      <li><span class="ic" style="background:linear-gradient(135deg,#ff9500,#ff6482)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></span><div><b>敏感内容不记录</b><p>密码管理器标记的敏感/临时剪切板内容直接跳过；可暂停记录、删单条、清空。</p></div></li>
+    </ul>
+    <div class="window clip">
+      <div class="search-box">
+        <span style="color:var(--muted)">⌕</span>
+        <input id="clipSearch" type="text" placeholder="试试输入：截图、会议、设计、https…" autocomplete="off">
+      </div>
+      <div class="rows" id="clipRows">
+        <div class="row on" data-q="截图 1280 800 图片 已贴图"><span class="th" style="background:linear-gradient(135deg,#007aff,#64d2ff)"></span><div>截图 1280 × 800<small>图片 · 已贴图</small></div><span class="when">刚刚</span></div>
+        <div class="row" data-q="会议纪要 周五 交付 v0.1.0 文字"><span class="th" style="background:var(--bg);border:1px solid var(--border)">Aa</span><div>会议纪要：周五前交付 v0.1.0<small>文字</small></div><span class="when">5 分钟前</span></div>
+        <div class="row" data-q="设计稿 v2.png 图片"><span class="th" style="background:linear-gradient(135deg,#30d158,#a8e063)"></span><div>设计稿 v2.png<small>图片</small></div><span class="when">1 小时前</span></div>
+        <div class="row" data-q="https wangx-wx github io clipin 链接 文字"><span class="th" style="background:var(--bg);border:1px solid var(--border)">🔗</span><div>https://wangx-wx.github.io/clipin/<small>文字</small></div><span class="when">昨天</span></div>
+      </div>
+      <div class="clip-toast" id="clipToast">已模拟选中并粘贴条目 ✓</div>
+    </div>
+  </div>
 </section>
 
-<section id="shortcuts">
-<p class="kicker">Shortcuts</p>
-<h2 class="title">四个快捷键，全部可改</h2>
-<p class="lead">默认键位顺手，四个动作都可录制修改、清空、恢复默认，冲突有提示。编辑器内还有完整的键盘流。</p>
-<div class="keys">
-<div class="key"><b>快速截图</b><kbd>⌥</kbd> <kbd>1</kbd><p>框选松开即复制</p></div>
-<div class="key"><b>自定义截图</b><kbd>⌥</kbd> <kbd>2</kbd><p>识别窗口 + 标注编辑</p></div>
-<div class="key"><b>贴出剪切板</b><kbd>⌥</kbd> <kbd>3</kbd><p>图片或文字直接贴图</p></div>
-<div class="key"><b>剪切板历史</b><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>V</kbd><p>搜索、选择、自动粘贴</p></div>
-</div>
+<section id="shortcuts" class="reveal">
+  <p class="kicker">Shortcuts</p>
+  <h2 class="title">四个快捷键，全部可改</h2>
+  <p class="lead">默认键位顺手，四个动作都可录制修改、清空、恢复默认，冲突有提示。编辑器内还有完整的键盘流。</p>
+  <div class="keys">
+    <div class="key"><b>快速截图</b><kbd>⌥</kbd> <kbd>1</kbd><p>框选松开即复制</p></div>
+    <div class="key"><b>自定义截图</b><kbd>⌥</kbd> <kbd>2</kbd><p>识别窗口 + 标注编辑</p></div>
+    <div class="key"><b>贴出剪切板</b><kbd>⌥</kbd> <kbd>3</kbd><p>图片或文字直接贴图</p></div>
+    <div class="key"><b>剪切板历史</b><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>V</kbd><p>搜索、选择、自动粘贴</p></div>
+  </div>
 </section>
 
-<section>
-<p class="kicker">Lightweight &amp; private</p>
-<h2 class="title">轻，是刻意保持的</h2>
-<p class="lead">Swift 6 + AppKit 原生开发，单进程菜单栏应用。OCR、长截图、录屏、云同步这些会把复杂度和内存拉上去的功能，明确不做。</p>
-<div class="grid">
-<div class="card"><h3>资源预算</h3><p>空闲常驻 ≤45 MB，打开历史 ≤55 MB，贴一张图 ≤65 MB，编辑 ≤90 MB 且关闭回落，空闲 CPU 接近 0%。</p></div>
-<div class="card"><h3>数据只存本机</h3><p>历史存放在 ~/Library/Application Support/Clipin/，目录权限 0700。不联网、不上传剪切板内容。</p></div>
-<div class="card"><h3>权限按需索取</h3><p>屏幕录制用于截图，辅助功能用于自动粘贴。设置里可查看状态并直达系统设置。</p></div>
-<div class="card"><h3>跟随系统外观</h3><p>深浅色自动跟随，固定品牌蓝，SF Pro 字体与 SF Symbols，和 macOS 长得像一家人。</p></div>
-</div>
+<section class="reveal">
+  <p class="kicker">Lightweight &amp; private</p>
+  <h2 class="title">轻，是刻意保持的</h2>
+  <p class="lead">Swift 6 + AppKit 原生开发，单进程菜单栏应用。OCR、长截图、录屏、云同步这些会把复杂度和内存拉上去的功能，明确不做。</p>
+  <div class="grid">
+    <div class="card"><h3>资源预算</h3><p>空闲常驻 ≤45 MB，打开历史 ≤55 MB，贴一张图 ≤65 MB，编辑 ≤90 MB 且关闭回落，空闲 CPU 接近 0%。</p></div>
+    <div class="card"><h3>数据只存本机</h3><p>历史存放在 ~/Library/Application Support/Clipin/，目录权限 0700。平时零后台联网，不上传剪切板内容。</p></div>
+    <div class="card"><h3>权限按需索取</h3><p>屏幕录制用于截图，辅助功能用于自动粘贴。设置里可查看状态并直达系统设置。</p></div>
+    <div class="card"><h3>跟随系统外观</h3><p>深浅色自动跟随，固定品牌蓝，SF Pro 字体与 SF Symbols，和 macOS 长得像一家人。</p></div>
+  </div>
 </section>
 
-<section id="install">
-<p class="kicker">Install</p>
-<h2 class="title">三步装好</h2>
-<div class="steps">
-<div class="step"><h3>下载 DMG</h3><p>到 GitHub Releases 下载最新 .dmg，打开后把 Clipin.app 拖入 Applications。</p></div>
-<div class="step"><h3>解除隔离</h3><p>本版本未经过 Apple 公证，首次打开如提示「已损坏」，执行下方命令即可。</p></div>
-<div class="step"><h3>授予权限</h3><p>首次截图按引导授予「屏幕录制」；自动粘贴需要「辅助功能」权限。</p></div>
-</div>
-<pre><code>xattr -dr com.apple.quarantine /Applications/Clipin.app</code></pre>
-<p class="lead" style="margin-top:26px">也可以从源码构建：macOS 14+ 与 Swift 6 工具链，只装 Command Line Tools 即可，不需要完整 Xcode。</p>
-<pre><code>git clone https://github.com/wangx-wx/clipin.git
+<section id="install" class="reveal">
+  <p class="kicker">Install</p>
+  <h2 class="title">三步装好</h2>
+  <div class="steps">
+    <div class="step"><h3>下载 DMG</h3><p>到 GitHub Releases 下载最新 .dmg，打开后把 Clipin.app 拖入 Applications。</p></div>
+    <div class="step"><h3>解除隔离</h3><p>本版本未经过 Apple 公证，首次打开如提示「已损坏」，执行下方命令即可。</p></div>
+    <div class="step"><h3>授予权限</h3><p>首次截图按引导授予「屏幕录制」；自动粘贴需要「辅助功能」权限。</p></div>
+  </div>
+  <div class="code-wrap">
+    <button class="copy-btn" data-copy>复制</button>
+    <pre><code>xattr -dr com.apple.quarantine /Applications/Clipin.app</code></pre>
+  </div>
+  <p class="lead" style="margin-top:28px;margin-bottom:14px">也可以从源码构建：macOS 14+ 与 Swift 6 工具链，只装 Command Line Tools 即可，不需要完整 Xcode。</p>
+  <div class="code-wrap">
+    <button class="copy-btn" data-copy>复制</button>
+    <pre><code>git clone https://github.com/wangx-wx/clipin.git
 cd clipin
 bash scripts/test.sh   # 运行单元测试
 bash scripts/run.sh    # 构建并启动</code></pre>
+  </div>
 </section>
 
-<section>
-<p class="kicker">FAQ</p>
-<h2 class="title">常见问题</h2>
-<div style="margin-top:30px">
-<details><summary>为什么提示「已损坏」或「无法验证开发者」？</summary><p>Clipin 未经过 Apple 公证，macOS 会隔离从网络下载的应用。执行安装步骤里的 xattr 命令解除隔离即可，源码完全开源可审查。</p></details>
-<details><summary>截图和贴图会不会模糊？</summary><p>不会。选区吸附设备像素网格，贴图图层直接承载完整解码原图，截图与贴图像素逐像素一致，Retina 下不缩放。</p></details>
-<details><summary>剪切板历史会上传吗？</summary><p>不会。数据只存本机，不联网；密码管理器标记的敏感内容不记录。</p></details>
-<details><summary>支持 Intel Mac 吗？</summary><p>当前以 Apple Silicon 为主，macOS 14+。Intel 机型可尝试从源码构建。</p></details>
-<details><summary>为什么不做 OCR / 长截图 / 云同步？</summary><p>这些功能会显著增加复杂度和资源占用，与 Clipin 轻量定位冲突。专注三件小事，做到顺手。</p></details>
-</div>
+<section class="reveal">
+  <p class="kicker">FAQ</p>
+  <h2 class="title">常见问题</h2>
+  <div style="margin-top:28px">
+    <details><summary>为什么提示「已损坏」或「无法验证开发者」？</summary><p>Clipin 未经过 Apple 公证，macOS 会隔离从网络下载的应用。执行安装步骤里的 xattr 命令解除隔离即可，源码完全开源可审查。</p></details>
+    <details><summary>截图和贴图会不会模糊？</summary><p>不会。选区吸附设备像素网格，贴图图层直接承载完整解码原图，截图与贴图像素逐像素一致，Retina 下不缩放。</p></details>
+    <details><summary>剪切板历史会上传吗？</summary><p>不会。数据只存本机，平时零后台联网；密码管理器标记的敏感内容不记录。</p></details>
+    <details><summary>支持 Intel Mac 吗？</summary><p>当前以 Apple Silicon 为主，macOS 14+。Intel 机型可尝试从源码构建。</p></details>
+    <details><summary>为什么不做 OCR / 长截图 / 云同步？</summary><p>这些功能会显著增加复杂度和资源占用，与 Clipin 轻量定位冲突。专注三件小事，做到顺手。</p></details>
+  </div>
 </section>
 
-<div class="cta">
-<h2 class="title">把三件小事，装进一个菜单栏应用</h2>
-<p class="lead" style="margin:0 auto 30px">免费、开源、本地优先。</p>
-<div class="btns">
-<a class="btn" href="https://github.com/wangx-wx/clipin/releases">下载 Clipin</a>
-<a class="btn ghost" href="https://github.com/wangx-wx/clipin">GitHub</a>
-</div>
+<div class="cta reveal">
+  <h2 class="title">把三件小事，装进一个菜单栏应用</h2>
+  <p class="lead" style="margin:0 auto 30px">免费、开源、本地优先。</p>
+  <div class="btns">
+    <a class="btn" href="https://github.com/wangx-wx/clipin/releases">下载 Clipin</a>
+    <a class="btn ghost" href="https://github.com/wangx-wx/clipin">GitHub</a>
+  </div>
 </div>
 
 <footer>
-<span>Clipin · MIT License</span>
-<a href="https://github.com/wangx-wx/clipin">源码</a>
-<a href="https://github.com/wangx-wx/clipin/releases">Releases</a>
-<a href="https://github.com/wangx-wx/clipin/issues">反馈问题</a>
-<a href="https://github.com/wangx-wx/clipin/blob/main/CONTRIBUTING.md">参与贡献</a>
-<a href="https://github.com/wangx-wx/clipin/blob/main/CHANGELOG.md">更新日志</a>
+  <span>Clipin · MIT License</span>
+  <a href="https://github.com/wangx-wx/clipin">源码</a>
+  <a href="https://github.com/wangx-wx/clipin/releases">Releases</a>
+  <a href="https://github.com/wangx-wx/clipin/issues">反馈问题</a>
+  <a href="https://github.com/wangx-wx/clipin/blob/main/CONTRIBUTING.md">参与贡献</a>
+  <a href="https://github.com/wangx-wx/clipin/blob/main/CHANGELOG.md">更新日志</a>
 </footer>
 </main>
+
+<script>
+(() => {
+  // 1. 导航栏滚动质感 + 当前区块高亮
+  const nav = document.getElementById('topnav');
+  const navLinks = [...document.querySelectorAll('nav a.link[href^="#"]')];
+  const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const onScroll = () => {
+    nav.classList.toggle('scrolled', window.scrollY > 14);
+    let current = '';
+    for (const sec of sections) {
+      if (sec.getBoundingClientRect().top <= 160) current = '#' + sec.id;
+    }
+    navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === current));
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  // 2. 滚动柔和入场（带错落延迟）
+  const reveals = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          e.target.classList.add('in');
+          io.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    reveals.forEach((el, idx) => {
+      if (el.classList.contains('stat')) el.style.transitionDelay = (idx % 4) * 70 + 'ms';
+      io.observe(el);
+    });
+  } else {
+    reveals.forEach(el => el.classList.add('in'));
+  }
+
+  // 3. 截图工具栏交互演示 + 自动柔和轮播
+  const demoSel = document.getElementById('demoSel');
+  const toolHint = document.getElementById('toolHint');
+  const toolBtns = [...document.querySelectorAll('#demoToolbar .tool')];
+  const anns = [...document.querySelectorAll('#demoSel .ann')];
+  const labels = {
+    all: '全部标注总览',
+    rect: '矩形 / 圆角矩形框',
+    spot: '聚光灯 · 高亮框外压暗',
+    arrow: '锥形 / 直线 / 波浪箭头',
+    text: '原地矢量文字输入',
+    badge: '自动递增编号',
+    mosaic: '像素 / 模糊 / 纯色马赛克'
+  };
+  const activateTool = (tool) => {
+    toolBtns.forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+    toolHint.textContent = labels[tool] || '点击下方工具体验';
+    demoSel.classList.toggle('spotlight-on', tool === 'spot');
+    anns.forEach(el => {
+      const match = tool === 'all' || el.dataset.tool === tool;
+      el.classList.toggle('dimmed', !match);
+      el.classList.toggle('focus', tool !== 'all' && match);
+    });
+  };
+  const cycle = ['all', 'rect', 'spot', 'arrow', 'text', 'badge', 'mosaic'];
+  let cycleIdx = 0;
+  let autoTimer = setInterval(() => {
+    cycleIdx = (cycleIdx + 1) % cycle.length;
+    activateTool(cycle[cycleIdx]);
+  }, 3200);
+  toolBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      clearInterval(autoTimer);
+      activateTool(btn.dataset.tool);
+    });
+  });
+
+  // 4. 贴图桌面可拖拽 + 透明度滑块
+  const desktop = document.getElementById('pinDesktop');
+  const pins = [...desktop.querySelectorAll('[data-pin]')];
+  const opacityInput = document.getElementById('pinOpacity');
+  const opacityVal = document.getElementById('pinOpacityVal');
+  let topZ = 5;
+  let activePin = pins[0];
+  pins.forEach(pin => {
+    let startX = 0, startY = 0, origLeft = 0, origTop = 0, dragging = false;
+    pin.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      activePin = pin;
+      pin.style.zIndex = ++topZ;
+      pin.classList.add('dragging');
+      pin.setPointerCapture(e.pointerId);
+      const rect = pin.getBoundingClientRect();
+      const parentRect = desktop.getBoundingClientRect();
+      origLeft = rect.left - parentRect.left;
+      origTop = rect.top - parentRect.top;
+      pin.style.left = origLeft + 'px';
+      pin.style.top = origTop + 'px';
+      pin.style.right = 'auto';
+      pin.style.bottom = 'auto';
+      pin.style.transform = 'rotate(0deg) scale(1.02)';
+      startX = e.clientX;
+      startY = e.clientY;
+    });
+    pin.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const maxX = desktop.clientWidth - pin.offsetWidth;
+      const maxY = desktop.clientHeight - pin.offsetHeight - 48;
+      const nx = Math.max(8, Math.min(maxX - 8, origLeft + (e.clientX - startX)));
+      const ny = Math.max(8, Math.min(maxY, origTop + (e.clientY - startY)));
+      pin.style.left = nx + 'px';
+      pin.style.top = ny + 'px';
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      pin.classList.remove('dragging');
+      pin.style.transform = 'rotate(0deg)';
+    };
+    pin.addEventListener('pointerup', endDrag);
+    pin.addEventListener('pointercancel', endDrag);
+  });
+  opacityInput.addEventListener('input', () => {
+    const v = opacityInput.value;
+    opacityVal.textContent = v + '%';
+    if (activePin) activePin.style.opacity = (v / 100).toFixed(2);
+  });
+
+  // 5. 剪切板历史实时搜索 + 选中模拟粘贴提示
+  const search = document.getElementById('clipSearch');
+  const rows = [...document.querySelectorAll('#clipRows .row')];
+  const toast = document.getElementById('clipToast');
+  let toastTimer;
+  const showToast = (msg) => {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+  };
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    let firstVisible = null;
+    rows.forEach(r => {
+      const hit = !q || (r.dataset.q || '').toLowerCase().includes(q);
+      r.style.display = hit ? 'flex' : 'none';
+      r.classList.remove('on');
+      if (hit && !firstVisible) firstVisible = r;
+    });
+    if (firstVisible) firstVisible.classList.add('on');
+  });
+  rows.forEach(r => {
+    r.addEventListener('click', () => {
+      rows.forEach(x => x.classList.remove('on'));
+      r.classList.add('on');
+      showToast('已选中「' + r.querySelector('div').childNodes[0].textContent.trim() + '」并自动粘贴 ✓');
+    });
+  });
+
+  // 6. 代码块一键复制
+  document.querySelectorAll('[data-copy]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const code = btn.parentElement.querySelector('code').textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        btn.textContent = '已复制 ✓';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = '复制'; btn.classList.remove('copied'); }, 1600);
+      } catch {}
+    });
+  });
+})();
+</script>
 </body>
 </html>
