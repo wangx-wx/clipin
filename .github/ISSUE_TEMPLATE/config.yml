@@ -1,5 +1,0 @@
-blank_issues_enabled: false
-contact_links:
-  - name: 安全问题私密报告
-    url: https://github.com/wangx-wx/clipin/security/advisories/new
-    about: 安全漏洞请走私密报告，不要开公开 Issue
