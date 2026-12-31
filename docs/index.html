@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipin — 轻量 macOS 截图、贴图与剪切板历史</title>
+<meta name="description" content="Clipin 是轻量原生的 macOS 截图工具：截图标注、贴图置顶、剪切板历史。Swift + AppKit，零依赖，数据只存本机。Lightweight macOS screenshot, pin-to-screen and clipboard history.">
+<style>
+:root{--blue:#007aff;--blue2:#5e5ce6;--text:#1d1d1f;--muted:#6e6e73;--bg:#f5f5f7;--card:rgba(255,255,255,.72);--border:rgba(0,0,0,.08);--shadow:0 20px 60px rgba(0,60,140,.14)}
+@media(prefers-color-scheme:dark){:root{--blue:#0a84ff;--blue2:#7d7aff;--text:#f5f5f7;--muted:#a1a1a6;--bg:#000;--card:rgba(28,28,30,.72);--border:rgba(255,255,255,.12);--shadow:0 20px 60px rgba(0,0,0,.6)}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"SF Pro Display","SF Pro Text","PingFang SC",sans-serif;background:var(--bg);color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.glow{position:fixed;inset:0;pointer-events:none;background:
+ radial-gradient(600px 400px at 20% -5%,rgba(0,122,255,.22),transparent 60%),
+ radial-gradient(700px 500px at 85% 0%,rgba(94,92,230,.18),transparent 60%),
+ radial-gradient(500px 400px at 50% 110%,rgba(48,209,88,.10),transparent 60%)}
+main{position:relative;max-width:960px;margin:0 auto;padding:88px 24px 72px;text-align:center}
+.icon{width:132px;height:132px;border-radius:30px;box-shadow:var(--shadow)}
+h1{font-size:64px;line-height:1.05;margin:22px 0 10px;letter-spacing:-.03em;font-weight:700}
+h1 .grad{background:linear-gradient(90deg,var(--blue),var(--blue2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.tagline{font-size:22px;font-weight:600;margin:0 0 6px}
+.en{color:var(--muted);margin:0 0 34px;font-size:16px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+a.btn{background:linear-gradient(180deg,#1a8cff,var(--blue));color:#fff;text-decoration:none;padding:13px 28px;border-radius:980px;font-weight:600;box-shadow:0 8px 24px rgba(0,122,255,.35);transition:transform .15s ease}
+a.btn:hover{transform:translateY(-1px)}
+a.btn.ghost{background:var(--card);color:var(--blue);border:1px solid var(--border);box-shadow:none;backdrop-filter:blur(12px)}
+.meta{color:var(--muted);font-size:14px;margin-bottom:64px}
+.stage{position:relative;max-width:760px;margin:0 auto 72px;text-align:left}
+.window{background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);backdrop-filter:blur(20px);overflow:hidden}
+.titlebar{display:flex;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border)}
+.dot{width:12px;height:12px;border-radius:50%}
+.shot{position:relative;height:300px;background:linear-gradient(135deg,#a8d8ff 0%,#d6ecff 45%,#eef7ff 100%)}
+@media(prefers-color-scheme:dark){.shot{background:linear-gradient(135deg,#0b2a4a,#123a63 50%,#1b4a7a)}}
+.sel{position:absolute;left:12%;top:16%;width:56%;height:62%;border:2px solid var(--blue);border-radius:6px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+.sel .size{position:absolute;top:-30px;left:0;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:2px 10px;border-radius:980px;font-variant-numeric:tabular-nums}
+.sel .rect{position:absolute;left:8%;top:14%;width:38%;height:34%;border:3px solid #ff3b30;border-radius:4px}
+.sel .arrow{position:absolute;right:10%;bottom:16%;width:34%;height:3px;background:#ff9500;transform:rotate(-24deg);transform-origin:right;border-radius:2px}
+.sel .arrow::after{content:"";position:absolute;right:-1px;top:-6px;border:7px solid transparent;border-left:12px solid #ff9500}
+.sel .badge{position:absolute;right:8%;top:10%;width:24px;height:24px;border-radius:50%;background:#ff3b30;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.toolbar{display:flex;gap:6px;justify-content:center;padding:12px;flex-wrap:wrap}
+.tool{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--muted);border:1px solid transparent}
+.tool.on{background:rgba(0,122,255,.12);color:var(--blue);border-color:rgba(0,122,255,.25)}
+.tool svg{width:20px;height:20px}
+.pin{position:absolute;right:-14px;bottom:-34px;width:230px;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);backdrop-filter:blur(20px);padding:14px 16px;transform:rotate(2deg)}
+.pin b{display:block;font-size:14px;margin-bottom:2px}
+.pin span{color:var(--muted);font-size:13px}
+.pin .thumb{height:74px;border-radius:8px;margin-bottom:10px;background:linear-gradient(135deg,#30d158,#64d2ff)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;text-align:left;margin-bottom:64px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:24px;backdrop-filter:blur(12px)}
+.card .ic{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;margin-bottom:14px;color:#fff}
+.card .ic svg{width:22px;height:22px}
+.card h2{font-size:17px;margin:0 0 6px}
+.card p{margin:0;color:var(--muted);font-size:14.5px}
+.keys{max-width:540px;margin:0 auto;text-align:left;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:8px 22px;backdrop-filter:blur(12px)}
+.keys table{width:100%;border-collapse:collapse}
+.keys td{padding:11px 2px;border-bottom:1px solid var(--border)}
+.keys tr:last-child td{border-bottom:none}
+.keys td:last-child{text-align:right}
+kbd{font-family:inherit;background:var(--bg);border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:1px 8px;font-size:13.5px}
+footer{margin-top:64px;color:var(--muted);font-size:14px}
+footer a{color:var(--blue);text-decoration:none}
+@media(max-width:640px){h1{font-size:44px}.pin{display:none}.shot{height:230px}main{padding-top:56px}}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<main>
+<img class="icon" src="https://raw.githubusercontent.com/wangx-wx/clipin/main/Assets/AppIcon-1024.png" alt="Clipin icon">
+<h1>Clip<span class="grad">in</span></h1>
+<p class="tagline">轻量、原生的 macOS 截图、贴图与剪切板历史</p>
+<p class="en">Screenshot · Pin to screen · Clipboard history — native, lightweight, local-only.</p>
+<div class="btns">
+<a class="btn" href="https://github.com/wangx-wx/clipin/releases">下载 DMG</a>
+<a class="btn ghost" href="https://github.com/wangx-wx/clipin">GitHub 源码</a>
+</div>
+<p class="meta">macOS 14+ · Apple Silicon · Swift 6 + AppKit · 零第三方依赖 · MIT 开源</p>
+
+<div class="stage">
+<div class="window">
+<div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span></div>
+<div class="shot">
+<div class="sel"><span class="size">1280 × 800</span><span class="rect"></span><span class="arrow"></span><span class="badge">1</span></div>
+</div>
+<div class="toolbar">
+<span class="tool on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"/></svg></span>
+<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/></svg></span>
+<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 19L19 5M13 5h6v6"/></svg></span>
+<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z"/></svg></span>
+<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></span>
+<span class="tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/><rect x="13" y="4" width="7" height="7" opacity=".45"/><rect x="4" y="13" width="7" height="7" opacity=".45"/></svg></span>
+</div>
+</div>
+<div class="pin"><div class="thumb"></div><b>贴图置顶</b><span>全屏应用之上也置顶，截图与贴图像素逐像素一致。</span></div>
+</div>
+
+<div class="grid">
+<div class="card"><div class="ic" style="background:linear-gradient(135deg,#007aff,#5e5ce6)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/></svg></div><h2>截图与标注</h2><p>快速框选即复制；自定义截图悬停识别窗口，原地编辑。矩形、箭头、文字、编号、马赛克齐全。</p></div>
+<div class="card"><div class="ic" style="background:linear-gradient(135deg,#ff9500,#ff3b30)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7zM12 16v5"/></svg></div><h2>贴图置顶</h2><p>图片或文字钉在屏幕上，拖动、滚轮缩放、⌘+滚轮透明度、双击关闭，右键可再次编辑。</p></div>
+<div class="card"><div class="ic" style="background:linear-gradient(135deg,#30d158,#64d2ff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4a3 3 0 016 0M9 11h6M9 15h4"/></svg></div><h2>剪切板历史</h2><p>文字与图片，默认 50 条，去重、搜索、键盘流、自动粘贴。敏感内容不记录。</p></div>
+<div class="card"><div class="ic" style="background:linear-gradient(135deg,#bf5af2,#ff6482)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg></div><h2>轻量原生</h2><p>单进程、零依赖、菜单栏常驻，空闲内存预算 45 MB 以内。数据只存本机、不联网。</p></div>
+</div>
+
+<div class="keys">
+<table>
+<tr><td>快速截图</td><td><kbd>⌥</kbd> <kbd>1</kbd></td></tr>
+<tr><td>自定义截图</td><td><kbd>⌥</kbd> <kbd>2</kbd></td></tr>
+<tr><td>贴出剪切板内容</td><td><kbd>⌥</kbd> <kbd>3</kbd></td></tr>
+<tr><td>剪切板历史</td><td><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>V</kbd></td></tr>
+</table>
+</div>
+
+<footer>Clipin 以 <a href="https://github.com/wangx-wx/clipin/blob/main/LICENSE">MIT 许可证</a> 开源 · <a href="https://github.com/wangx-wx/clipin/issues">反馈问题</a> · <a href="https://github.com/wangx-wx/clipin/blob/main/CONTRIBUTING.md">参与贡献</a></footer>
+</main>
+</body>
+</html>

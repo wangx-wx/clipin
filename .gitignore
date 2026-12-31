@@ -8,4 +8,3 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 
-# 注意：dev-artifacts/ 是开发临时产物的正式存放位置，必须纳入 Git，不要忽略。
