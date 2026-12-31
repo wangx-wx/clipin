@@ -20,7 +20,7 @@ final class EditorToolbarPanel: NSPanel {
     var onPin: (() -> Void)?
     var onSave: (() -> Void)?
 
-    private let effectView = NSVisualEffectView()
+    private let surfaceView = ToolbarSurfaceView()
     private var toolButtons: [EditorTool: NSButton] = [:]
     private var shapeToolButton: NSButton?
     private var arrowToolButton: NSButton?
@@ -72,15 +72,7 @@ final class EditorToolbarPanel: NSPanel {
     // MARK: - 构建
 
     private func buildContent() {
-        effectView.material = .menu
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 9
-        effectView.layer?.masksToBounds = true
-        effectView.layer?.borderWidth = 0.5
-        effectView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
-        contentView = effectView
+        contentView = surfaceView
         buildFirstRow()
         buildSecondRow()
         layoutRows()
@@ -104,7 +96,7 @@ final class EditorToolbarPanel: NSPanel {
             button.target = self
             button.action = #selector(toolClicked(_:))
             button.tag = EditorTool.allCases.firstIndex(of: tool) ?? 0
-            effectView.addSubview(button)
+            surfaceView.addSubview(button)
             toolButtons[tool] = button
             if tool == .rectangle { shapeToolButton = button }
             if tool == .arrow { arrowToolButton = button }
@@ -118,14 +110,14 @@ final class EditorToolbarPanel: NSPanel {
         undo.frame = CGRect(x: x, y: y, width: 28, height: 28)
         undo.target = self
         undo.action = #selector(undoClicked)
-        effectView.addSubview(undo)
+        surfaceView.addSubview(undo)
         undoButton = undo
         x += 31
         let redo = iconButton(symbol: "arrow.uturn.forward", tooltip: "重做 (⇧⌘Z)", pointSize: 14.5)
         redo.frame = CGRect(x: x, y: y, width: 28, height: 28)
         redo.target = self
         redo.action = #selector(redoClicked)
-        effectView.addSubview(redo)
+        surfaceView.addSubview(redo)
         redoButton = redo
         x += 34
         addSeparator(x: x, y: y + 5, height: 18)
@@ -140,7 +132,7 @@ final class EditorToolbarPanel: NSPanel {
             button.frame = CGRect(x: x, y: y, width: 28, height: 28)
             button.target = self
             button.action = action
-            effectView.addSubview(button)
+            surfaceView.addSubview(button)
             x += 31
         }
     }
@@ -156,7 +148,7 @@ final class EditorToolbarPanel: NSPanel {
             button.target = self
             button.action = #selector(shapeKindClicked(_:))
             button.tag = index
-            effectView.addSubview(button)
+            surfaceView.addSubview(button)
             shapeStyleButtons[item.0] = button
             secondRowViews.append(button)
         }
@@ -173,7 +165,7 @@ final class EditorToolbarPanel: NSPanel {
             button.target = self
             button.action = #selector(arrowStyleClicked(_:))
             button.tag = index
-            effectView.addSubview(button)
+            surfaceView.addSubview(button)
             arrowStyleButtons[item.0] = button
             secondRowViews.append(button)
         }
@@ -188,13 +180,13 @@ final class EditorToolbarPanel: NSPanel {
             button.target = self
             button.action = #selector(mosaicStyleClicked(_:))
             button.tag = index
-            effectView.addSubview(button)
+            surfaceView.addSubview(button)
             mosaicStyleButtons[item.0] = button
             secondRowViews.append(button)
         }
 
         let styleSep = makeSeparator(height: 14)
-        effectView.addSubview(styleSep)
+        surfaceView.addSubview(styleSep)
         styleSeparator = styleSep
         secondRowViews.append(styleSep)
 
@@ -204,7 +196,7 @@ final class EditorToolbarPanel: NSPanel {
                 color: color,
                 name: index < colorNames.count ? colorNames[index] : "颜色")
             dot.onClick = { [weak self] in self?.onColor?(color) }
-            effectView.addSubview(dot)
+            surfaceView.addSubview(dot)
             colorDots.append(dot)
             secondRowViews.append(dot)
         }
@@ -212,19 +204,19 @@ final class EditorToolbarPanel: NSPanel {
         let custom = iconButton(symbol: "eyedropper", tooltip: "自定义颜色", pointSize: 11.5)
         custom.target = self
         custom.action = #selector(customColorClicked)
-        effectView.addSubview(custom)
+        surfaceView.addSubview(custom)
         customColorButton = custom
         secondRowViews.append(custom)
 
         let paramSep = makeSeparator(height: 12)
-        effectView.addSubview(paramSep)
+        surfaceView.addSubview(paramSep)
         paramSeparator = paramSep
         secondRowViews.append(paramSep)
 
         let label = NSTextField(labelWithString: "线宽")
         label.font = NSFont.systemFont(ofSize: 10)
         label.textColor = .secondaryLabelColor
-        effectView.addSubview(label)
+        surfaceView.addSubview(label)
         parameterLabel = label
         secondRowViews.append(label)
 
@@ -232,18 +224,18 @@ final class EditorToolbarPanel: NSPanel {
                               target: self, action: #selector(parameterChanged(_:)))
         slider.controlSize = .mini
         slider.setAccessibilityLabel("工具参数")
-        effectView.addSubview(slider)
+        surfaceView.addSubview(slider)
         parameterSlider = slider
         secondRowViews.append(slider)
     }
 
     private func layoutRows() {
-        effectView.frame = CGRect(origin: .zero, size: toolbarSize)
+        surfaceView.frame = CGRect(origin: .zero, size: toolbarSize)
         if !showsSecondRow {
             for view in secondRowViews { view.isHidden = true }
         }
         let rowOneY: CGFloat = (showsSecondRow ? Self.rowTwoHeight : 0) + 4
-        for subview in effectView.subviews where !secondRowViews.contains(subview) {
+        for subview in surfaceView.subviews where !secondRowViews.contains(subview) {
             subview.frame.origin.y = subview is NSBox ? rowOneY + 5 : rowOneY
         }
     }
@@ -332,7 +324,7 @@ final class EditorToolbarPanel: NSPanel {
     private func addSeparator(x: CGFloat, y: CGFloat, height: CGFloat) {
         let separator = makeSeparator(height: height)
         separator.frame.origin = CGPoint(x: x, y: y)
-        effectView.addSubview(separator)
+        surfaceView.addSubview(separator)
     }
 
     private func iconButton(symbol: String, tooltip: String, pointSize: CGFloat = 12.5) -> NSButton {
@@ -350,8 +342,6 @@ final class EditorToolbarPanel: NSPanel {
         button.contentTintColor = .labelColor
         button.toolTip = tooltip
         button.setAccessibilityLabel(tooltip)
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 6
         return button
     }
 
@@ -393,9 +383,14 @@ final class EditorToolbarPanel: NSPanel {
     }
 
     private func applyHighlight(_ button: NSButton, selected: Bool) {
-        button.layer?.backgroundColor = selected
-            ? Theme.accent.withAlphaComponent(0.16).cgColor
-            : NSColor.clear.cgColor
+        if selected {
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 6
+            button.layer?.backgroundColor = Theme.accent.withAlphaComponent(0.16).cgColor
+        } else if button.wantsLayer {
+            button.layer?.backgroundColor = nil
+            button.wantsLayer = false
+        }
         button.contentTintColor = selected ? Theme.accent : .labelColor
     }
 
@@ -652,5 +647,33 @@ final class ColorDotView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         onClick?()
+    }
+}
+
+/// 轻量工具栏底板：自适应深浅色半透明圆角底 + 细描边，
+/// 替代 NSVisualEffectView 实时 behindWindow 毛玻璃以消除 GPU Backdrop 峰值。
+@MainActor
+private final class ToolbarSurfaceView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateLayer() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer?.backgroundColor = (isDark
+            ? NSColor(srgbRed: 38 / 255, green: 38 / 255, blue: 42 / 255, alpha: 0.96)
+            : NSColor(srgbRed: 252 / 255, green: 252 / 255, blue: 254 / 255, alpha: 0.97)).cgColor
+        layer?.cornerRadius = 9
+        layer?.masksToBounds = true
+        layer?.borderWidth = 0.5
+        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
     }
 }

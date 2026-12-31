@@ -423,6 +423,25 @@ struct AnnotationRenderPlanTests {
         let plan = AnnotationRenderPlan.build(annotations: [text])
         #expect(plan.spotlights.isEmpty)
         #expect(plan.spotlightDimAlpha == nil)
+        #expect(!plan.spotlightsOverlap)
         #expect(plan.foregrounds.map(\.id) == [text.id])
+    }
+
+    @Test("聚光灯重叠判定：单个或互不重叠返回 false，相交时返回 true")
+    func detectsSpotlightOverlap() {
+        let spotA = Annotation(
+            kind: .spotlight, rect: CGRect(x: 10, y: 10, width: 80, height: 60),
+            color: red, spotlightDimAlpha: 0.55)
+        let spotB = Annotation(
+            kind: .spotlight, rect: CGRect(x: 120, y: 10, width: 80, height: 60),
+            color: red, spotlightDimAlpha: 0.55)
+        let spotC = Annotation(
+            kind: .spotlight, rect: CGRect(x: 60, y: 40, width: 80, height: 60),
+            color: red, spotlightDimAlpha: 0.55)
+
+        #expect(!AnnotationRenderPlan.build(annotations: [spotA]).spotlightsOverlap)
+        #expect(!AnnotationRenderPlan.build(annotations: [spotA, spotB]).spotlightsOverlap)
+        #expect(AnnotationRenderPlan.build(annotations: [spotA, spotC]).spotlightsOverlap)
+        #expect(AnnotationRenderPlan.build(annotations: [spotA], draft: spotC).spotlightsOverlap)
     }
 }

@@ -1,23 +1,88 @@
 import AppKit
+import QuartzCore
 import ClipinCore
 
-/// 编辑画布：冻结帧底图 + 选区外压暗 + 矢量标注 + 选中框 + 尺寸标签。
-/// 鼠标事件转交 EditorController 处理。
+/// 编辑画布容器：冻结帧底图 + 矢量 CAShapeLayer（压暗/边框/手柄/选中框）+ 选区尺寸标注子视图。
+/// 通过 wantsUpdateLayer 避免为整屏视图分配全屏位图 Backing Store，大幅降低编辑期内存峰值。
 @MainActor
 final class EditorView: NSView {
     weak var controller: EditorController?
     let screen: NSScreen
     let frozenCGImage: CGImage
 
+    private let dimLayer = CAShapeLayer()
+    private let annotationCanvas = AnnotationCanvasView(frame: .zero)
+    private let selectionBoxLayer = CAShapeLayer()
+    private let borderLayer = CAShapeLayer()
+    private let handlesLayer = CAShapeLayer()
+    private let sizeBadgeBackground = CALayer()
+    private let sizeBadgeText = CATextLayer()
+
     init(screen: NSScreen, frozenCGImage: CGImage) {
         self.screen = screen
         self.frozenCGImage = frozenCGImage
         super.init(frame: CGRect(origin: .zero, size: screen.frame.size))
         wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        setupLayers()
     }
 
-    /// 冻结帧放独立图层：拖选区/画标注重绘只画压暗与标注，
-    /// 不每帧重绘整屏图（闪动与卡顿来源）。控制器 show 时调用。
+    override var wantsUpdateLayer: Bool { true }
+
+    private func setupLayers() {
+        guard let root = layer else { return }
+        let noAnim: [String: CAAction] = [
+            "path": NSNull(), "bounds": NSNull(), "position": NSNull(),
+            "frame": NSNull(), "hidden": NSNull(), "contents": NSNull(),
+            "string": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(),
+        ]
+
+        dimLayer.actions = noAnim
+        dimLayer.fillRule = .evenOdd
+        dimLayer.fillColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        dimLayer.zPosition = 0
+        root.addSublayer(dimLayer)
+
+        annotationCanvas.wantsLayer = true
+        annotationCanvas.layer?.zPosition = 1
+        addSubview(annotationCanvas)
+
+        selectionBoxLayer.actions = noAnim
+        selectionBoxLayer.fillColor = nil
+        selectionBoxLayer.lineWidth = 1
+        selectionBoxLayer.lineDashPattern = [4, 3]
+        selectionBoxLayer.zPosition = 2
+        root.addSublayer(selectionBoxLayer)
+
+        borderLayer.actions = noAnim
+        borderLayer.fillColor = nil
+        borderLayer.lineWidth = 1.5
+        borderLayer.zPosition = 3
+        root.addSublayer(borderLayer)
+
+        handlesLayer.actions = noAnim
+        handlesLayer.fillColor = NSColor.white.cgColor
+        handlesLayer.strokeColor = NSColor.black.withAlphaComponent(0.25).cgColor
+        handlesLayer.lineWidth = 1
+        handlesLayer.zPosition = 4
+        root.addSublayer(handlesLayer)
+
+        sizeBadgeBackground.actions = noAnim
+        sizeBadgeBackground.backgroundColor = NSColor(
+            srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.85).cgColor
+        sizeBadgeBackground.zPosition = 5
+        sizeBadgeText.actions = noAnim
+        sizeBadgeText.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        sizeBadgeText.fontSize = 11
+        sizeBadgeText.foregroundColor = NSColor.white.cgColor
+        sizeBadgeText.alignmentMode = .center
+        sizeBadgeText.contentsScale = screen.backingScaleFactor
+        sizeBadgeBackground.addSublayer(sizeBadgeText)
+        root.addSublayer(sizeBadgeBackground)
+    }
+
+    /// 冻结帧放独立图层：拖选区/画标注重绘只更新轻量矢量层与选区标注层，
+    /// 不重绘整屏图（闪动、卡顿与全屏位图峰值来源）。控制器 show 时调用。
     func installFrozenLayer(baseFrame: CGRect) {
         let frozenLayer = CALayer()
         frozenLayer.actions = [
@@ -84,62 +149,84 @@ final class EditorView: NSView {
             userInfo: nil))
     }
 
-    // MARK: - 绘制
+    // MARK: - 图层同步（零全屏位图缓冲）
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+    override func updateLayer() {
         guard let controller else { return }
-
         let selection = controller.selection
         let local = localRect(selection)
 
-        // 贴图编辑只编辑图片本身，不画选区外蒙版。
-        if !controller.lockSelection {
-            let dimPath = NSBezierPath(rect: bounds)
-            dimPath.appendRect(local)
-            dimPath.windingRule = .evenOdd
-            NSColor.black.withAlphaComponent(0.35).setFill()
-            dimPath.fill()
-        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
 
-        // 标注裁剪在选区内绘制。
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: local).addClip()
-        let offset = screen.frame.origin
-        AnnotationRenderer.drawAll(
-            controller.state.annotations,
-            draft: controller.draft,
-            offset: offset,
-            canvasBounds: local
-        ) { [weak controller] item in
-            controller?.mosaicImage(for: item)
+        if controller.lockSelection {
+            dimLayer.isHidden = true
+            borderLayer.isHidden = true
+            handlesLayer.isHidden = true
+            sizeBadgeBackground.isHidden = true
+        } else {
+            dimLayer.isHidden = false
+            let dimPath = CGMutablePath()
+            dimPath.addRect(bounds)
+            dimPath.addRect(local)
+            dimLayer.path = dimPath
+
+            borderLayer.isHidden = false
+            borderLayer.strokeColor = Theme.accent.cgColor
+            borderLayer.path = CGPath(rect: local, transform: nil)
+
+            handlesLayer.isHidden = false
+            handlesLayer.path = Self.handlesPath(around: local)
+
+            updateSizeLabel(selection: selection, placement: controller.toolbarPlacement)
         }
-        NSGraphicsContext.restoreGraphicsState()
 
         if let selected = controller.state.selected {
-            drawSelectionBox(around: localRect(selected.bounds))
+            selectionBoxLayer.isHidden = false
+            selectionBoxLayer.strokeColor = Theme.accent.cgColor
+            let box = localRect(selected.bounds).insetBy(dx: -4, dy: -4)
+            selectionBoxLayer.path = CGPath(rect: box, transform: nil)
+        } else {
+            selectionBoxLayer.isHidden = true
         }
 
-        if !controller.lockSelection {
-            Theme.accent.setStroke()
-            let border = NSBezierPath(rect: local)
-            border.lineWidth = 1.5
-            border.stroke()
-            drawHandles(around: local)
-            drawSizeLabel(selection: selection, placement: controller.toolbarPlacement)
+        annotationCanvas.controller = controller
+        annotationCanvas.selectionOrigin = selection.origin
+        if annotationCanvas.frame != local {
+            annotationCanvas.frame = local
         }
+        let hasAnnotations = !controller.state.annotations.isEmpty || controller.draft != nil
+        annotationCanvas.isHidden = !hasAnnotations
+        if hasAnnotations {
+            annotationCanvas.needsDisplay = true
+        }
+
+        CATransaction.commit()
     }
 
-    private func drawSelectionBox(around rect: CGRect) {
-        let box = rect.insetBy(dx: -4, dy: -4)
-        Theme.accent.setStroke()
-        let path = NSBezierPath(rect: box)
-        path.lineWidth = 1
-        path.setLineDash([4, 3], count: 2, phase: 0)
-        path.stroke()
+    private func updateSizeLabel(selection: CGRect, placement: ToolbarPlacementKind) {
+        let pixelSize = CaptureMetrics.pixelSize(
+            of: selection, scale: screen.backingScaleFactor)
+        let text = CaptureMetrics.labelText(for: pixelSize)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let textSize = (text as NSString).size(withAttributes: [.font: font])
+        let labelSize = CGSize(width: ceil(textSize.width) + 16, height: ceil(textSize.height) + 8)
+        let globalFrame = ToolbarPlacement.labelFrame(
+            selection: selection, labelSize: labelSize,
+            placement: placement, in: screen.frame)
+        let frame = localRect(globalFrame)
+        sizeBadgeBackground.isHidden = false
+        sizeBadgeBackground.frame = frame
+        sizeBadgeBackground.cornerRadius = frame.height / 2
+        sizeBadgeText.string = text
+        sizeBadgeText.frame = CGRect(
+            x: 0,
+            y: floor((frame.height - textSize.height) / 2),
+            width: frame.width,
+            height: ceil(textSize.height))
     }
 
-    private func drawHandles(around rect: CGRect) {
+    static func handlesPath(around rect: CGRect) -> CGPath {
         let size: CGFloat = 7
         let centers = [
             CGPoint(x: rect.minX, y: rect.minY),
@@ -151,39 +238,33 @@ final class EditorView: NSView {
             CGPoint(x: rect.midX, y: rect.maxY),
             CGPoint(x: rect.maxX, y: rect.maxY),
         ]
+        let path = CGMutablePath()
         for center in centers {
-            let handle = CGRect(
+            path.addRect(CGRect(
                 x: center.x - size / 2, y: center.y - size / 2,
-                width: size, height: size)
-            NSColor.white.setFill()
-            NSBezierPath(rect: handle).fill()
-            NSColor.black.withAlphaComponent(0.25).setStroke()
-            NSBezierPath(rect: handle).stroke()
+                width: size, height: size))
         }
+        return path
     }
+}
 
-    private func drawSizeLabel(selection: CGRect, placement: ToolbarPlacementKind) {
-        let pixelSize = CaptureMetrics.pixelSize(
-            of: selection, scale: screen.backingScaleFactor)
-        let text = CaptureMetrics.labelText(for: pixelSize)
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.white,
-        ]
-        let textSize = (text as NSString).size(withAttributes: attributes)
-        let labelSize = CGSize(width: textSize.width + 16, height: textSize.height + 8)
-        let globalFrame = ToolbarPlacement.labelFrame(
-            selection: selection, labelSize: labelSize,
-            placement: placement, in: screen.frame)
-        let frame = localRect(globalFrame)
-        NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.85).setFill()
-        NSBezierPath(
-            roundedRect: frame,
-            xRadius: frame.height / 2,
-            yRadius: frame.height / 2).fill()
-        (text as NSString).draw(
-            at: CGPoint(x: frame.minX + 8, y: frame.minY + 4),
-            withAttributes: attributes)
+/// 仅覆盖选区大小的矢量标注画布：避免整屏尺寸分配 Backing Store。
+@MainActor
+private final class AnnotationCanvasView: NSView {
+    weak var controller: EditorController?
+    var selectionOrigin: CGPoint = .zero
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let controller else { return }
+        AnnotationRenderer.drawAll(
+            controller.state.annotations,
+            draft: controller.draft,
+            offset: selectionOrigin,
+            canvasBounds: bounds
+        ) { [weak controller] item in
+            controller?.mosaicImage(for: item)
+        }
     }
 }

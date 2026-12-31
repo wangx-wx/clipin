@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import QuartzCore
 import ClipinCore
 
@@ -31,6 +32,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
     var view: EditorView?
     private var reusedWindow: EditorWindow?
     private var toolbar: EditorToolbarPanel?
+    private var lastToolbarSize: CGSize = .zero
     private var mosaicCache: [UUID: NSImage] = [:]
     private var closed = false
 
@@ -141,6 +143,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         view = nil
         mosaicCache.removeAll()
         draft = nil
+        Self.scheduleMemoryRelief()
     }
 
     func cancel() {
@@ -188,6 +191,8 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         let result = ToolbarPlacement.frame(
             selection: selection, toolbarSize: toolbar.toolbarSize, in: screen.frame)
         toolbarPlacement = result.placement
+        let sizeChanged = toolbar.toolbarSize != lastToolbarSize
+        lastToolbarSize = toolbar.toolbarSize
         if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
@@ -196,7 +201,9 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         } else {
             toolbar.setFrame(result.frame, display: true)
         }
-        toolbar.invalidateShadow()
+        if sizeChanged {
+            toolbar.invalidateShadow()
+        }
         view?.needsDisplay = true
     }
 
@@ -542,15 +549,13 @@ final class EditorController: NSObject, NSTextFieldDelegate {
 
     private func finishCopy() {
         if textField != nil { commitTextEditing() }
-        guard let data = exportPNG() else { return }
-        close()
+        guard let data = closeAndExportPNG() else { return }
         onCopy(data, selection)
     }
 
     private func finishPin() {
         if textField != nil { commitTextEditing() }
-        guard let data = exportPNG() else { return }
-        close()
+        guard let data = closeAndExportPNG() else { return }
         onPin(data, selection)
     }
 
@@ -561,6 +566,45 @@ final class EditorController: NSObject, NSTextFieldDelegate {
             if saved {
                 self?.close()
             }
+        }
+    }
+
+    /// 先关闭编辑器窗口与工具栏释放图形表面，再导出 PNG，避免编辑态与导出态峰值叠加。
+    private func closeAndExportPNG() -> Data? {
+        let frozen = frozenCGImage
+        let frame = baseFrame
+        let rect = selection
+        let scale = exportScale
+        let annotations = state.annotations
+        var cache = mosaicCache
+        close()
+        let data = EditorExport.renderPNG(
+            frozen: frozen,
+            screenFrame: frame,
+            selection: rect,
+            scale: scale,
+            annotations: annotations,
+            mosaicImage: { annotation in
+                if let cached = cache[annotation.id] {
+                    return cached
+                }
+                let image = EditorExport.makeMosaicImage(
+                    frozen: frozen, annotation: annotation,
+                    screenFrame: frame, scale: scale)
+                if let image {
+                    cache[annotation.id] = image
+                }
+                return image
+            })
+        cache.removeAll()
+        Self.scheduleMemoryRelief()
+        return data
+    }
+
+    /// 下一轮事件循环主动催促系统分配器归还已释放的空闲内存页。
+    private static func scheduleMemoryRelief() {
+        DispatchQueue.main.async {
+            malloc_zone_pressure_relief(nil, 0)
         }
     }
 

@@ -13,6 +13,8 @@ public struct PinState: Equatable, Identifiable, Sendable {
     public var frame: CGRect
     /// 窗口阴影开关（右键菜单逐张切换，默认开）。
     public var hasShadow: Bool
+    /// 可选内容去重键（如剪切板图片/文本哈希），用于避免连按贴图快捷键重复贴出同一内容。
+    public let contentKey: String?
     private var storedOpacity: Double
 
     public static let opacityRange: ClosedRange<Double> = 0.1...1.0
@@ -37,7 +39,8 @@ public struct PinState: Equatable, Identifiable, Sendable {
         pixelWidth: Int,
         pixelHeight: Int,
         opacity: Double = 1.0,
-        hasShadow: Bool = true
+        hasShadow: Bool = true,
+        contentKey: String? = nil
     ) {
         self.id = id
         self.sequence = sequence
@@ -45,6 +48,7 @@ public struct PinState: Equatable, Identifiable, Sendable {
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.hasShadow = hasShadow
+        self.contentKey = contentKey
         self.storedOpacity = min(
             Self.opacityRange.upperBound,
             max(Self.opacityRange.lowerBound, opacity))
@@ -62,13 +66,19 @@ public struct PinCollection: Equatable, Sendable {
         pins.first { $0.id == id }
     }
 
+    public func pin(forContentKey key: String) -> PinState? {
+        pins.first { $0.contentKey == key }
+    }
+
     @discardableResult
     public mutating func add(
-        frame: CGRect, pixelWidth: Int, pixelHeight: Int
+        frame: CGRect, pixelWidth: Int, pixelHeight: Int,
+        contentKey: String? = nil
     ) -> PinState {
         let pin = PinState(
             sequence: nextSequence, frame: frame,
-            pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+            pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+            contentKey: contentKey)
         nextSequence += 1
         pins.append(pin)
         return pin

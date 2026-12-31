@@ -37,6 +37,7 @@ enum AnnotationRenderer {
             if !canvasBounds.isEmpty, let dimAlpha = plan.spotlightDimAlpha {
                 drawSpotlightMask(
                     plan.spotlights, dimAlpha: dimAlpha,
+                    overlap: plan.spotlightsOverlap,
                     offset: offset, canvasBounds: canvasBounds)
             }
             for spotlight in plan.spotlights {
@@ -216,19 +217,35 @@ enum AnnotationRenderer {
         if !canvasBounds.isEmpty {
             drawSpotlightMask(
                 [annotation], dimAlpha: annotation.spotlightDimAlpha,
+                overlap: false,
                 offset: offset, canvasBounds: canvasBounds)
         }
         drawSpotlightBorder(annotation, offset: offset)
     }
 
-    /// 在透明层内铺一次黑幕并用 `.clear` 挖空所有聚光灯圆角矩形：
-    /// 多个或重叠聚光灯均保持 100% 透亮，背景也只压暗一次。
+    /// 单个或互不重叠的聚光灯直接用 evenOdd 矢量路径填充（零离屏位图开销）；
+    /// 仅当多个聚光灯区域相交时启用透明层 + `.clear` 挖空，保证重叠交集依然透亮。
     private static func drawSpotlightMask(
         _ spotlights: [Annotation],
         dimAlpha: CGFloat,
+        overlap: Bool,
         offset: CGPoint,
         canvasBounds: CGRect
     ) {
+        if !overlap {
+            let mask = NSBezierPath(rect: canvasBounds)
+            for spotlight in spotlights {
+                let rect = spotlight.rect.offsetBy(dx: -offset.x, dy: -offset.y)
+                guard rect.width > 0, rect.height > 0 else { continue }
+                let radius = min(8, min(rect.width, rect.height) * 0.22)
+                mask.append(NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius))
+            }
+            mask.windingRule = .evenOdd
+            NSColor.black.withAlphaComponent(dimAlpha).setFill()
+            mask.fill()
+            return
+        }
+
         guard let cgContext = NSGraphicsContext.current?.cgContext else { return }
         cgContext.saveGState()
         cgContext.beginTransparencyLayer(in: canvasBounds, auxiliaryInfo: nil)

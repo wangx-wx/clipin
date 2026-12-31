@@ -89,6 +89,28 @@ struct PinCollectionTests {
         pins.updateFrame(.zero, id: ghost)
         #expect(pins.pins.isEmpty)
     }
+
+    @Test("按内容键防重：已有贴图命中返回原项，关闭后允许重新贴出")
+    func deduplicatesByContentKey() {
+        var pins = PinCollection()
+        let first = pins.add(
+            frame: CGRect(x: 0, y: 0, width: 200, height: 100),
+            pixelWidth: 400, pixelHeight: 200,
+            contentKey: "img:abc123")
+        #expect(pins.pin(forContentKey: "img:abc123")?.id == first.id)
+        #expect(pins.pin(forContentKey: "img:other") == nil)
+
+        pins.close(id: first.id)
+        #expect(pins.pin(forContentKey: "img:abc123") == nil)
+
+        let second = pins.add(
+            frame: CGRect(x: 0, y: 0, width: 200, height: 100),
+            pixelWidth: 400, pixelHeight: 200,
+            contentKey: "img:abc123")
+        #expect(pins.pin(forContentKey: "img:abc123")?.id == second.id)
+        pins.closeAll()
+        #expect(pins.pin(forContentKey: "img:abc123") == nil)
+    }
 }
 
 @Suite("PinGeometry")

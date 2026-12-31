@@ -22,6 +22,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var screenRecordingStatusLabel: NSTextField!
     private var accessibilityStatusLabel: NSTextField!
     private var didClearInitialFocus = false
+    /// 用户尝试打开自动粘贴并跳转系统设置授权中：切回窗口时若已授权则自动打开开关。
+    private var pendingAutoPasteAuthorization = false
 
     init(
         settings: Settings,
@@ -75,6 +77,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             didClearInitialFocus = true
             window?.makeFirstResponder(nil)
         }
+        if pendingAutoPasteAuthorization && AutoPaste.isTrusted {
+            pendingAutoPasteAuthorization = false
+            settings.autoPaste = true
+            autoPasteSwitch.state = .on
+            applyChange()
+        }
         refreshPermissionStatus()
         launchAtLoginSwitch.state = LaunchAtLogin.isEnabled ? .on : .off
     }
@@ -126,9 +134,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             title: "打开系统设置", target: self,
             action: #selector(openAccessibilitySettings(_:)))
 
+        let checkUpdatesButton = NSButton(
+            title: "检查更新…", target: self,
+            action: #selector(checkUpdates(_:)))
+        let versionLabel = makeValueLabel("v\(UpdateCheckService.currentVersion)")
+
         let stack = NSStackView(views: [
             makeGroup(title: "通用", rows: [
                 makeRow(title: "开机启动", accessory: launchAtLoginSwitch),
+                makeRow(
+                    title: "版本与更新",
+                    accessory: makeHStack([versionLabel, checkUpdatesButton])),
             ]),
             makeGroup(title: "快捷键", rows:
                 AppAction.allCases.map { makeHotkeyRow(action: $0) }
@@ -423,18 +439,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// 打开自动粘贴时检查辅助功能授权：未授权弹窗说明并引导系统设置，
-    /// 授权成功开关才生效，未授权保持关闭。
+    /// 授权成功开关才生效，未授权保持关闭；切回窗口后若已完成授权自动开启。
     @objc private func autoPasteChanged(_ sender: NSSwitch) {
         if sender.state == .on, !AutoPaste.requestAuthorizationIfNeeded() {
+            pendingAutoPasteAuthorization = true
             sender.state = .off
             settings.autoPaste = false
             applyChange()
             refreshPermissionStatus()
             return
         }
+        pendingAutoPasteAuthorization = false
         settings.autoPaste = sender.state == .on
         applyChange()
         refreshPermissionStatus()
+    }
+
+    @objc private func checkUpdates(_ sender: NSButton) {
+        UpdateCheckService.checkForUpdates()
     }
 
     @objc private func pauseRecordingChanged(_ sender: NSSwitch) {

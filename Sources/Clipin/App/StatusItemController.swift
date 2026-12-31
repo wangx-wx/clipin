@@ -55,6 +55,14 @@ final class StatusItemController: NSObject {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        let updateItem = NSMenuItem(
+            title: "检查更新…",
+            action: #selector(checkUpdatesAction(_:)),
+            keyEquivalent: ""
+        )
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let aboutItem = NSMenuItem(
             title: "关于 Clipin",
             action: #selector(aboutAction(_:)),
@@ -83,6 +91,10 @@ final class StatusItemController: NSObject {
 
     @objc private func settingsAction(_ sender: NSMenuItem) {
         openSettings()
+    }
+
+    @objc private func checkUpdatesAction(_ sender: NSMenuItem) {
+        UpdateCheckService.checkForUpdates()
     }
 
     @objc private func aboutAction(_ sender: NSMenuItem) {

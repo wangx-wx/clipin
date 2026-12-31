@@ -23,8 +23,11 @@ enum AutoPaste {
         alert.messageText = "自动粘贴需要辅助功能授权"
         alert.informativeText = """
             开启后，在剪切板历史中选中条目会自动粘贴到当前应用。\
-            这需要 macOS「辅助功能」权限，Clipin 只用它模拟一次 ⌘V，\
-            不读取其他应用内容。授权后重新打开此开关即可生效。
+            Clipin 仅用此权限模拟一次 ⌘V，不读取其他应用内容。
+
+            请在「系统设置 → 隐私与安全性 → 辅助功能」中打开 Clipin（若系统提示\
+            「系统与 App 保护覆盖」也请放行）。如更新或重装后仍不生效，请先点「-」删除旧项、\
+            再点「+」重新添加并重启 Clipin。
             """
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "取消")

@@ -41,33 +41,53 @@ final class PinManager {
     // MARK: - 来源
 
     /// 贴出剪切板当前图片或纯文本；无可用内容返回 false 由调用方温和提示。
+    /// 若同一内容已在屏幕上贴出，不再重复新建，而是直接将其置顶显示。
     @discardableResult
     func pinFromPasteboard() -> Bool {
         let pasteboard = NSPasteboard.general
         if let png = pasteboard.data(forType: .png) {
-            return pin(pngData: png, preferredFrame: matchingCaptureFrame(for: png))
+            let key = "img:\(ContentHash.sha256Hex(png))"
+            if focusExistingPin(forContentKey: key) { return true }
+            return pin(
+                pngData: png,
+                preferredFrame: matchingCaptureFrame(for: png),
+                contentKey: key)
         }
         if let tiff = pasteboard.data(forType: .tiff),
            let rep = NSBitmapImageRep(data: tiff),
            let png = rep.representation(using: .png, properties: [:]) {
-            return pin(pngData: png)
+            let key = "img:\(ContentHash.sha256Hex(png))"
+            if focusExistingPin(forContentKey: key) { return true }
+            return pin(pngData: png, contentKey: key)
         }
-        if let text = pasteboard.string(forType: .string),
-           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return pin(text: text)
+        if let text = pasteboard.string(forType: .string) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let key = "txt:\(ContentHash.sha256Hex(Data(trimmed.utf8)))"
+                if focusExistingPin(forContentKey: key) { return true }
+                return pin(text: text, contentKey: key)
+            }
         }
         return false
     }
 
+    private func focusExistingPin(forContentKey key: String) -> Bool {
+        guard let existing = collection.pin(forContentKey: key),
+              let controller = controllers[existing.id]
+        else { return false }
+        controller.show()
+        return true
+    }
+
     /// 贴出纯文本内容（只渲染文本本身，不附带多余标题或提示）。
     @discardableResult
-    func pin(text: String) -> Bool {
+    func pin(text: String, contentKey: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let pngData = Self.renderTextPNG(trimmed)
         else { return false }
         let beforeIDs = Set(collection.pins.map(\.id))
-        guard pin(pngData: pngData) else { return false }
+        guard pin(pngData: pngData, contentKey: contentKey) else { return false }
         if let newPin = collection.pins.first(where: { !beforeIDs.contains($0.id) }) {
             originalText[newPin.id] = text
         }
@@ -161,7 +181,11 @@ final class PinManager {
     /// 贴一张 PNG（编辑器完成、历史图片共用）。
     /// preferredFrame 非空时贴在该位置（截图选区原位），否则居中。
     @discardableResult
-    func pin(pngData: Data, preferredFrame: CGRect? = nil) -> Bool {
+    func pin(
+        pngData: Data,
+        preferredFrame: CGRect? = nil,
+        contentKey: String? = nil
+    ) -> Bool {
         guard let rep = NSBitmapImageRep(data: pngData),
               rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return false }
         let screen = preferredFrame.flatMap { frame in
@@ -189,7 +213,8 @@ final class PinManager {
 
         let state = collection.add(
             frame: frame,
-            pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
+            pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh,
+            contentKey: contentKey)
         originalData[state.id] = pngData
         let id = state.id
         let controller = PinPanelController(

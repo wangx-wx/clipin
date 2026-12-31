@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import ClipinCore
 @preconcurrency import ScreenCaptureKit
 
@@ -157,12 +158,20 @@ final class CaptureOverlayView: NSView {
     private var windowCandidates: [CGRect] = []
     private var hoveredWindow: CGRect?
 
+    private let dimLayer = CAShapeLayer()
+    private let borderLayer = CAShapeLayer()
+    private let handlesLayer = CAShapeLayer()
+    private let sizeBadgeBackground = CALayer()
+    private let sizeBadgeText = CATextLayer()
+
     init(screen: NSScreen, frozenImage: CGImage? = nil) {
         self.screen = screen
         super.init(frame: CGRect(origin: .zero, size: screen.frame.size))
         wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        setupLayers()
         if let frozenImage {
-            // 冻结帧放独立图层，拖选区重绘只画压暗与边框，不重绘整图。
+            // 冻结帧放独立图层，拖选区只更新矢量 CAShapeLayer，不重绘整图。
             let frozenLayer = CALayer()
             frozenLayer.frame = bounds
             frozenLayer.contents = frozenImage
@@ -172,6 +181,49 @@ final class CaptureOverlayView: NSView {
             frozenLayer.zPosition = -1
             layer?.addSublayer(frozenLayer)
         }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    private func setupLayers() {
+        guard let root = layer else { return }
+        let noAnim: [String: CAAction] = [
+            "path": NSNull(), "bounds": NSNull(), "position": NSNull(),
+            "frame": NSNull(), "hidden": NSNull(), "string": NSNull(),
+            "strokeColor": NSNull(),
+        ]
+
+        dimLayer.actions = noAnim
+        dimLayer.fillRule = .evenOdd
+        dimLayer.fillColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        dimLayer.isHidden = true
+        root.addSublayer(dimLayer)
+
+        borderLayer.actions = noAnim
+        borderLayer.fillColor = nil
+        borderLayer.lineWidth = 1.5
+        borderLayer.isHidden = true
+        root.addSublayer(borderLayer)
+
+        handlesLayer.actions = noAnim
+        handlesLayer.fillColor = NSColor.white.cgColor
+        handlesLayer.strokeColor = NSColor.black.withAlphaComponent(0.25).cgColor
+        handlesLayer.lineWidth = 1
+        handlesLayer.isHidden = true
+        root.addSublayer(handlesLayer)
+
+        sizeBadgeBackground.actions = noAnim
+        sizeBadgeBackground.backgroundColor = NSColor(
+            srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.85).cgColor
+        sizeBadgeBackground.isHidden = true
+        sizeBadgeText.actions = noAnim
+        sizeBadgeText.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        sizeBadgeText.fontSize = 11
+        sizeBadgeText.foregroundColor = NSColor.white.cgColor
+        sizeBadgeText.alignmentMode = .center
+        sizeBadgeText.contentsScale = screen.backingScaleFactor
+        sizeBadgeBackground.addSublayer(sizeBadgeText)
+        root.addSublayer(sizeBadgeBackground)
     }
 
     @available(*, unavailable)
@@ -282,81 +334,62 @@ final class CaptureOverlayView: NSView {
         global.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
     }
 
-    // MARK: - 绘制
+    // MARK: - 图层同步（零全屏位图缓冲）
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let dim = NSColor.black.withAlphaComponent(0.35)
+    override func updateLayer() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
         // 未框选且没悬停窗口时不压暗，避免按下快捷键先闪一下。
-        guard let selection = selection ?? hoveredWindow else { return }
-        let local = localRect(selection)
+        guard let activeSelection = selection ?? hoveredWindow else {
+            dimLayer.isHidden = true
+            borderLayer.isHidden = true
+            handlesLayer.isHidden = true
+            sizeBadgeBackground.isHidden = true
+            CATransaction.commit()
+            return
+        }
+        let local = localRect(activeSelection)
 
-        // 选区外压暗（even-odd 挖空选区）。
-        let path = NSBezierPath(rect: bounds)
-        path.appendRect(local)
-        path.windingRule = .evenOdd
-        dim.setFill()
-        path.fill()
+        dimLayer.isHidden = false
+        let dimPath = CGMutablePath()
+        dimPath.addRect(bounds)
+        dimPath.addRect(local)
+        dimLayer.path = dimPath
 
-        // 选区边框：品牌蓝 1.5pt。
-        Theme.accent.setStroke()
-        let border = NSBezierPath(rect: local)
-        border.lineWidth = 1.5
-        border.stroke()
+        borderLayer.isHidden = false
+        borderLayer.strokeColor = Theme.accent.cgColor
+        borderLayer.path = CGPath(rect: local, transform: nil)
 
         if self.selection != nil {
-            drawHandles(around: local)
+            handlesLayer.isHidden = false
+            handlesLayer.path = EditorView.handlesPath(around: local)
+        } else {
+            handlesLayer.isHidden = true
         }
-        drawSizeLabel(selection: selection)
+
+        updateSizeLabel(selection: activeSelection)
+        CATransaction.commit()
     }
 
-    private func drawHandles(around rect: CGRect) {
-        let size: CGFloat = 7
-        let centers = [
-            CGPoint(x: rect.minX, y: rect.minY),
-            CGPoint(x: rect.midX, y: rect.minY),
-            CGPoint(x: rect.maxX, y: rect.minY),
-            CGPoint(x: rect.minX, y: rect.midY),
-            CGPoint(x: rect.maxX, y: rect.midY),
-            CGPoint(x: rect.minX, y: rect.maxY),
-            CGPoint(x: rect.midX, y: rect.maxY),
-            CGPoint(x: rect.maxX, y: rect.maxY),
-        ]
-        for center in centers {
-            let handle = CGRect(
-                x: center.x - size / 2, y: center.y - size / 2,
-                width: size, height: size)
-            NSColor.white.setFill()
-            NSBezierPath(rect: handle).fill()
-            NSColor.black.withAlphaComponent(0.25).setStroke()
-            let outline = NSBezierPath(rect: handle)
-            outline.lineWidth = 1
-            outline.stroke()
-        }
-    }
-
-    private func drawSizeLabel(selection: CGRect) {
+    private func updateSizeLabel(selection: CGRect) {
         let pixelSize = CaptureMetrics.pixelSize(
             of: selection, scale: screen.backingScaleFactor)
         let text = CaptureMetrics.labelText(for: pixelSize)
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.white,
-        ]
-        let textSize = (text as NSString).size(withAttributes: attributes)
-        let labelSize = CGSize(width: textSize.width + 16, height: textSize.height + 8)
+        let textSize = (text as NSString).size(withAttributes: [.font: font])
+        let labelSize = CGSize(width: ceil(textSize.width) + 16, height: ceil(textSize.height) + 8)
         let globalFrame = CaptureMetrics.labelFrame(
             selection: selection, labelSize: labelSize, in: screen.frame)
         let frame = localRect(globalFrame)
-
-        NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 0.85).setFill()
-        NSBezierPath(
-            roundedRect: frame,
-            xRadius: frame.height / 2,
-            yRadius: frame.height / 2).fill()
-        (text as NSString).draw(
-            at: CGPoint(x: frame.minX + 8, y: frame.minY + 4),
-            withAttributes: attributes)
+        sizeBadgeBackground.isHidden = false
+        sizeBadgeBackground.frame = frame
+        sizeBadgeBackground.cornerRadius = frame.height / 2
+        sizeBadgeText.string = text
+        sizeBadgeText.frame = CGRect(
+            x: 0,
+            y: floor((frame.height - textSize.height) / 2),
+            width: frame.width,
+            height: ceil(textSize.height))
     }
 }

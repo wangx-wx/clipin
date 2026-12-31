@@ -433,6 +433,19 @@ public struct AnnotationRenderPlan: Equatable, Sendable {
     public let spotlightDimAlpha: CGFloat?
     public let foregrounds: [Annotation]
 
+    /// 是否存在任意两个聚光灯区域相交（无重叠时可直接用 evenOdd 矢量填充，避免分配离屏透明层）。
+    public var spotlightsOverlap: Bool {
+        guard spotlights.count > 1 else { return false }
+        for i in 0..<(spotlights.count - 1) {
+            for j in (i + 1)..<spotlights.count {
+                if spotlights[i].rect.intersects(spotlights[j].rect) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     public init(
         mosaics: [Annotation],
         spotlights: [Annotation],
