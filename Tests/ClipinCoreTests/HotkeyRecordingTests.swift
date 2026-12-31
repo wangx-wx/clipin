@@ -29,6 +29,20 @@ struct HotkeyRecordingTests {
         #expect(evaluate(keyCode: 0, modifiers: []) == .rejectedNoModifier)
     }
 
+    @Test("F1~F12 功能键允许不加辅助键单按，且保留冲突检测")
+    func functionKeysAllowedWithoutModifier() {
+        let f1 = evaluate(keyCode: 122, modifiers: [], label: "F1", action: .quickCapture)
+        #expect(f1 == .accepted(Hotkey(keyCode: 122, modifiers: [], keyLabel: "F1")))
+        let f12 = evaluate(keyCode: 111, modifiers: [], label: "F12", action: .pin)
+        #expect(f12 == .accepted(Hotkey(keyCode: 111, modifiers: [], keyLabel: "F12")))
+
+        var bindings = HotkeyBindings.defaults
+        bindings[.quickCapture] = Hotkey(keyCode: 122, modifiers: [], keyLabel: "F1")
+        let conflict = evaluate(
+            keyCode: 122, modifiers: [], label: "F1", action: .pin, bindings: bindings)
+        #expect(conflict == .conflict(.quickCapture))
+    }
+
     @Test("只有 Shift 拒绝，避免影响正常输入大写")
     func shiftOnlyRejected() {
         #expect(evaluate(keyCode: 0, modifiers: [.shift]) == .rejectedNoModifier)

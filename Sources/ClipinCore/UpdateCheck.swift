@@ -46,22 +46,46 @@ public struct SemanticVersion: Equatable, Comparable, Sendable {
     }
 }
 
-/// GitHub Releases latest 接口精简模型。
+/// GitHub Release 资产项。
+public struct GitHubReleaseAsset: Codable, Equatable, Sendable {
+    public let name: String
+    public let downloadURL: URL
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case downloadURL = "browser_download_url"
+    }
+
+    public init(name: String, downloadURL: URL) {
+        self.name = name
+        self.downloadURL = downloadURL
+    }
+}
+
+/// GitHub Releases latest 接口精简模型（含 DMG 与 SHA256 下载链接提取）。
 public struct GitHubReleaseInfo: Codable, Equatable, Sendable {
     public let tagName: String
     public let htmlURL: URL
     public let body: String
+    public let assets: [GitHubReleaseAsset]
 
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
         case htmlURL = "html_url"
         case body
+        case assets
     }
 
-    public init(tagName: String, htmlURL: URL, body: String) {
+    public init(
+        tagName: String,
+        htmlURL: URL,
+        body: String,
+        assets: [GitHubReleaseAsset] = []
+    ) {
         self.tagName = tagName
         self.htmlURL = htmlURL
         self.body = body
+        self.assets = assets
     }
 
     public init(from decoder: Decoder) throws {
@@ -69,6 +93,15 @@ public struct GitHubReleaseInfo: Codable, Equatable, Sendable {
         tagName = try container.decode(String.self, forKey: .tagName)
         htmlURL = try container.decode(URL.self, forKey: .htmlURL)
         body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
+        assets = try container.decodeIfPresent([GitHubReleaseAsset].self, forKey: .assets) ?? []
+    }
+
+    public var dmgDownloadURL: URL? {
+        assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") })?.downloadURL
+    }
+
+    public var sha256DownloadURL: URL? {
+        assets.first(where: { $0.name.lowercased().hasSuffix(".dmg.sha256") })?.downloadURL
     }
 }
 
@@ -77,7 +110,7 @@ public enum UpdateCheckResult: Equatable, Sendable {
     case updateAvailable(latest: String, url: URL, notes: String)
 }
 
-/// 版本比对纯逻辑（无网络副作用，便于单元测试）。
+/// 版本比对与下载校验纯逻辑（无网络副作用，便于单元测试）。
 public enum UpdateChecker {
     public static func evaluate(
         currentVersion: String,
@@ -93,5 +126,24 @@ public enum UpdateChecker {
                 notes: release.body.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return .upToDate(current: current.displayString)
+    }
+
+    /// 解析 `shasum -a 256` 文本第一段的 64 位十六进制摘要。
+    public static func parseSHA256Hex(from text: String) -> String? {
+        guard let token = text.split(whereSeparator: \.isWhitespace).first else {
+            return nil
+        }
+        let hex = token.lowercased()
+        guard hex.count == 64,
+              hex.unicodeScalars.allSatisfy({
+                  ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f")
+              })
+        else { return nil }
+        return hex
+    }
+
+    public static func verify(data: Data, expectedSHA256Text: String) -> Bool {
+        guard let expected = parseSHA256Hex(from: expectedSHA256Text) else { return false }
+        return ContentHash.sha256Hex(data) == expected
     }
 }

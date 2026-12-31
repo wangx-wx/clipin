@@ -428,9 +428,28 @@ final class EditorToolbarPanel: NSPanel {
         }
     }
 
-    // MARK: - 自绘模板图标
+    // MARK: - 自绘模板图标（静态缓存，避免每次打开编辑器与刷新工具栏重复重绘）
+
+    private static let cachedShapeIcons: [ShapeKind: NSImage] = Dictionary(
+        uniqueKeysWithValues: ShapeKind.allCases.map { ($0, buildShapeIcon(for: $0)) })
+    private static let cachedArrowIcons: [ArrowStyle: NSImage] = Dictionary(
+        uniqueKeysWithValues: ArrowStyle.allCases.map { ($0, buildArrowIcon(for: $0)) })
+    private static let cachedMosaicIcons: [MosaicStyle: NSImage] = Dictionary(
+        uniqueKeysWithValues: MosaicStyle.allCases.map { ($0, buildMosaicIcon(for: $0)) })
 
     private static func shapeIcon(for kind: ShapeKind) -> NSImage {
+        cachedShapeIcons[kind] ?? buildShapeIcon(for: kind)
+    }
+
+    private static func arrowIcon(for style: ArrowStyle) -> NSImage {
+        cachedArrowIcons[style] ?? buildArrowIcon(for: style)
+    }
+
+    private static func mosaicIcon(for style: MosaicStyle) -> NSImage {
+        cachedMosaicIcons[style] ?? buildMosaicIcon(for: style)
+    }
+
+    private static func buildShapeIcon(for kind: ShapeKind) -> NSImage {
         let size = NSSize(width: 15, height: 15)
         let image = NSImage(size: size, flipped: false) { _ in
             let rect = CGRect(x: 2, y: 3, width: 11, height: 9)
@@ -463,7 +482,7 @@ final class EditorToolbarPanel: NSPanel {
         return image
     }
 
-    private static func arrowIcon(for style: ArrowStyle) -> NSImage {
+    private static func buildArrowIcon(for style: ArrowStyle) -> NSImage {
         let size = NSSize(width: 15, height: 15)
         let image = NSImage(size: size, flipped: false) { _ in
             let start = CGPoint(x: 2.5, y: 2.5)
@@ -535,7 +554,7 @@ final class EditorToolbarPanel: NSPanel {
         return image
     }
 
-    private static func mosaicIcon(for style: MosaicStyle) -> NSImage {
+    private static func buildMosaicIcon(for style: MosaicStyle) -> NSImage {
         let size = NSSize(width: 15, height: 15)
         let image = NSImage(size: size, flipped: false) { _ in
             switch style {

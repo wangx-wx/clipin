@@ -27,6 +27,11 @@ public enum HotkeyRecording {
         54, 55, 56, 58, 59, 60, 61, 62, 63,
     ]
 
+    /// F1~F12 功能键的虚拟键码：不干扰正常打字，允许无辅助键单按。
+    private static let functionKeyCodes: Set<UInt32> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
+    ]
+
     /// 判定一次录制按键。顺序：Esc 取消 → 修饰键本身忽略 →
     /// 无修饰 Delete 清空 → 修饰键合法性 → 冲突 → 接受。
     public static func evaluate(
@@ -46,9 +51,10 @@ public enum HotkeyRecording {
         if isDelete, modifiers.isEmpty {
             return .cleared
         }
-        // 至少一个 ⌘/⌥/⌃；只有 Shift 会劫持正常大写输入，拒绝。
+        // F1~F12 允许免辅助键单按；普通键至少需要一个 ⌘/⌥/⌃，避免劫持正常打字。
         let strongModifiers: HotkeyModifiers = [.command, .option, .control]
-        guard !modifiers.intersection(strongModifiers).isEmpty else {
+        let isFunctionKey = functionKeyCodes.contains(keyCode)
+        guard isFunctionKey || !modifiers.intersection(strongModifiers).isEmpty else {
             return .rejectedNoModifier
         }
         let hotkey = Hotkey(keyCode: keyCode, modifiers: modifiers, keyLabel: keyLabel)

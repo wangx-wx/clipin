@@ -48,16 +48,27 @@ final class CustomCaptureService {
         overlay.show()
     }
 
-    /// 松开后截整屏作编辑器底图（排除 Clipin 自身窗口，覆盖层不入图），
-    /// 编辑器显示后再关覆盖层。
+    /// 松开后优先复用后台预截整屏底图（0 延迟进编辑器），未命中再复用缓存 SCShareableContent 截取。
     private func captureAndOpenEditor(selection: CGRect, screen: NSScreen) {
         autoSavedThisSession = false
         capturing = true
+        let releaseStart = CFAbsoluteTimeGetCurrent()
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { capturing = false }
-            guard let frozen = try? await QuickCaptureService.captureImage(
-                selection: screen.frame, screen: screen) else {
+            let prefetched = await overlay?.takePrefetchedCapture(for: screen)
+            let frozen: CGImage?
+            if let cachedImage = prefetched?.frozen {
+                frozen = cachedImage
+                ClipinLog.info(
+                    "editor",
+                    "prefetch hit on mouseUp in \(ClipinLog.elapsedMs(since: releaseStart))ms")
+            } else {
+                frozen = try? await QuickCaptureService.captureImage(
+                    selection: screen.frame, screen: screen, cachedContent: prefetched?.content)
+            }
+            guard let frozen else {
+                ClipinLog.error("editor", "capture frozen image failed")
                 overlay?.close()
                 overlay = nil
                 PNGExport.presentAlert(
@@ -67,6 +78,7 @@ final class CustomCaptureService {
             }
             let reusedWindow = overlay?.detachWindow(for: screen)
             overlay = nil
+            let showStart = CFAbsoluteTimeGetCurrent()
             let editor = EditorController(
                 screen: screen,
                 selection: selection,
@@ -95,6 +107,10 @@ final class CustomCaptureService {
                 reusedWindow: reusedWindow)
             self.editor = editor
             editor.show()
+            ClipinLog.info(
+                "editor",
+                "editor shown in \(ClipinLog.elapsedMs(since: showStart))ms "
+                    + "(total from mouseUp=\(ClipinLog.elapsedMs(since: releaseStart))ms)")
         }
     }
 

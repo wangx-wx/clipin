@@ -35,18 +35,39 @@ struct UpdateCheckTests {
         #expect(older == .upToDate(current: "0.3.0"))
     }
 
-    @Test("GitHub Release JSON 解码")
+    @Test("GitHub Release JSON 解码（含 DMG 与 SHA256 资产提取）")
     func decodesGitHubReleaseJSON() throws {
         let json = """
         {
-          "tag_name": "v0.1.0",
-          "html_url": "https://github.com/wangx-wx/clipin/releases/tag/v0.1.0",
-          "body": "Initial release"
+          "tag_name": "v0.1.1",
+          "html_url": "https://github.com/wangx-wx/clipin/releases/tag/v0.1.1",
+          "body": "Initial release",
+          "assets": [
+            {
+              "name": "Clipin-0.1.1-arm64.dmg",
+              "browser_download_url": "https://github.com/wangx-wx/clipin/releases/download/v0.1.1/Clipin-0.1.1-arm64.dmg"
+            },
+            {
+              "name": "Clipin-0.1.1-arm64.dmg.sha256",
+              "browser_download_url": "https://github.com/wangx-wx/clipin/releases/download/v0.1.1/Clipin-0.1.1-arm64.dmg.sha256"
+            }
+          ]
         }
         """.data(using: .utf8)!
         let info = try JSONDecoder().decode(GitHubReleaseInfo.self, from: json)
-        #expect(info.tagName == "v0.1.0")
-        #expect(info.htmlURL.absoluteString == "https://github.com/wangx-wx/clipin/releases/tag/v0.1.0")
-        #expect(info.body == "Initial release")
+        #expect(info.tagName == "v0.1.1")
+        #expect(info.dmgDownloadURL?.lastPathComponent == "Clipin-0.1.1-arm64.dmg")
+        #expect(info.sha256DownloadURL?.lastPathComponent == "Clipin-0.1.1-arm64.dmg.sha256")
+    }
+
+    @Test("解析 shasum -a 256 输出并校验文件摘要")
+    func parsesAndVerifiesSHA256Text() {
+        let sample = Data("clipin-dmg-bytes".utf8)
+        let hex = ContentHash.sha256Hex(sample)
+        let fileText = "\(hex)  Clipin-0.1.1-arm64.dmg\n"
+        #expect(UpdateChecker.parseSHA256Hex(from: fileText) == hex)
+        #expect(UpdateChecker.verify(data: sample, expectedSHA256Text: fileText))
+        #expect(!UpdateChecker.verify(data: Data("tampered".utf8), expectedSHA256Text: fileText))
+        #expect(UpdateChecker.parseSHA256Hex(from: "not-a-hash") == nil)
     }
 }

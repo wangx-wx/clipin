@@ -71,9 +71,32 @@ final class QuickCaptureService {
         return png
     }
 
+    /// 在后台线程获取当前屏幕可见共享内容（避开全量枚举隐藏空间，且不阻塞 MainActor）。
+    nonisolated static func fetchShareableContent() async throws -> SCShareableContent {
+        let start = CFAbsoluteTimeGetCurrent()
+        let content = try await Task.detached(priority: .userInitiated) {
+            try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        }.value
+        ClipinLog.info(
+            "capture",
+            "SCShareableContent fetched in \(ClipinLog.elapsedMs(since: start))ms "
+                + "(displays=\(content.displays.count), windows=\(content.windows.count))")
+        return content
+    }
+
     /// 按选区实际像素截取 CGImage（M3 冻结帧以整屏 frame 调用）。
-    static func captureImage(selection: CGRect, screen: NSScreen) async throws -> CGImage {
-        let content = try await SCShareableContent.current
+    /// 传入 cachedContent 可直接复用会话内已查询的 SCShareableContent，避免重复耗时 XPC。
+    static func captureImage(
+        selection: CGRect,
+        screen: NSScreen,
+        cachedContent: SCShareableContent? = nil
+    ) async throws -> CGImage {
+        let content: SCShareableContent
+        if let cachedContent {
+            content = cachedContent
+        } else {
+            content = try await fetchShareableContent()
+        }
         guard let displayID = screen.displayID,
               let display = content.displays.first(where: { $0.displayID == displayID })
         else {
@@ -81,11 +104,9 @@ final class QuickCaptureService {
         }
         // 排除 Clipin 自己的窗口（贴图/工具栏/阴影），截图不带它们。
         let ownWindows = content.windows.filter {
-            $0.owningApplication?.bundleIdentifier
-                == Bundle.main.bundleIdentifier
+            $0.owningApplication?.bundleIdentifier == Bundle.main.bundleIdentifier
         }
-        let filter = SCContentFilter(
-            display: display, excludingWindows: ownWindows)
+        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = CaptureCoordinateConverter.sourceRect(
             selection: selection, screenFrame: screen.frame)
@@ -96,8 +117,14 @@ final class QuickCaptureService {
         configuration.showsCursor = false
         configuration.captureResolution = .best
 
-        return try await SCScreenshotManager.captureImage(
+        let start = CFAbsoluteTimeGetCurrent()
+        let image = try await SCScreenshotManager.captureImage(
             contentFilter: filter, configuration: configuration)
+        ClipinLog.info(
+            "capture",
+            "SCScreenshotManager captured \(pixelSize.width)x\(pixelSize.height) "
+                + "in \(ClipinLog.elapsedMs(since: start))ms (cachedContent=\(cachedContent != nil))")
+        return image
     }
 
     enum CaptureError: Error {

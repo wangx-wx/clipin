@@ -117,7 +117,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         historyLimitField.setAccessibilityLabel("历史保留条数")
 
         hotkeyHintLabel = NSTextField(
-            labelWithString: "点击组合录制新快捷键，Esc 取消，Delete 清空。")
+            labelWithString: "点击组合录制新快捷键（F1–F12 可单按），Esc 取消，Delete 清空。")
         hotkeyHintLabel.font = .systemFont(ofSize: 11)
         hotkeyHintLabel.textColor = .secondaryLabelColor
 
@@ -138,6 +138,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             title: "检查更新…", target: self,
             action: #selector(checkUpdates(_:)))
         let versionLabel = makeValueLabel("v\(UpdateCheckService.currentVersion)")
+        let openLogsButton = NSButton(
+            title: "打开日志目录", target: self,
+            action: #selector(openLogDirectory(_:)))
 
         let stack = NSStackView(views: [
             makeGroup(title: "通用", rows: [
@@ -145,6 +148,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 makeRow(
                     title: "版本与更新",
                     accessory: makeHStack([versionLabel, checkUpdatesButton])),
+                makeRow(title: "诊断日志", accessory: openLogsButton),
             ]),
             makeGroup(title: "快捷键", rows:
                 AppAction.allCases.map { makeHotkeyRow(action: $0) }
@@ -457,6 +461,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func checkUpdates(_ sender: NSButton) {
         UpdateCheckService.checkForUpdates()
+    }
+
+    @objc private func openLogDirectory(_ sender: NSButton) {
+        ClipinLog.openLogDirectory()
     }
 
     @objc private func pauseRecordingChanged(_ sender: NSSwitch) {

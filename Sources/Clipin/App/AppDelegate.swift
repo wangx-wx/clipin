@@ -22,6 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         settings = settingsStore.load()
+        let screensDesc = NSScreen.screens.map {
+            "\(Int($0.frame.width))x\(Int($0.frame.height))@\(Int($0.backingScaleFactor))x"
+        }.joined(separator: ",")
+        ClipinLog.info(
+            "app",
+            "launch v\(UpdateCheckService.currentVersion), "
+                + "os=\(ProcessInfo.processInfo.operatingSystemVersionString), "
+                + "screens=[\(screensDesc)]")
 
         let statusItemController = StatusItemController { [weak self] action in
             self?.handle(action)

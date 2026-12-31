@@ -19,6 +19,10 @@ final class CaptureOverlayController {
     /// 自定义截图悬停识别窗口：高亮鼠标下窗口，单击选整窗，拖动自由框选。
     private let detectWindows: Bool
     private var finished = false
+    /// 本次会话缓存的共享内容与后台预截整屏任务（避免松手时重复 XPC 与等待抓屏）。
+    private var cachedContent: SCShareableContent?
+    private var prefetchDisplayID: CGDirectDisplayID?
+    private var prefetchTask: Task<CGImage?, Never>?
 
     init(
         frozenImages: [CGDirectDisplayID: CGImage] = [:],
@@ -63,12 +67,18 @@ final class CaptureOverlayController {
         if detectWindows { loadWindowCandidates() }
     }
 
-    /// 后台取窗口列表（不是截快照，不阻塞覆盖层出现）。
+    /// 后台取窗口列表并复用该 SCShareableContent 并发预截当前屏整屏帧，
+    /// 让用户框选松手时直接命中缓存、0 延迟弹出编辑器工具栏。
     private func loadWindowCandidates() {
-        Task { @MainActor [weak self] in
+        let targetScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
+        prefetchDisplayID = targetScreen?.displayID
+        prefetchTask = Task { @MainActor [weak self] () -> CGImage? in
             guard let self, !finished,
-                  let content = try? await SCShareableContent.current
-            else { return }
+                  let content = try? await QuickCaptureService.fetchShareableContent(),
+                  !Task.isCancelled
+            else { return nil }
+            self.cachedContent = content
             let primaryHeight = NSScreen.screens
                 .first { $0.frame.origin == .zero }?.frame.height
                 ?? NSScreen.main?.frame.height ?? 0
@@ -83,11 +93,31 @@ final class CaptureOverlayController {
                     fromQuartzFrame: window.frame,
                     primaryScreenHeight: primaryHeight)
             }
-            for entry in windows {
+            for entry in self.windows {
                 (entry.window.contentView as? CaptureOverlayView)?
                     .setWindowCandidates(frames)
             }
+            guard self.keepOpenOnFinish, let targetScreen, !Task.isCancelled else {
+                return nil
+            }
+            return try? await QuickCaptureService.captureImage(
+                selection: targetScreen.frame, screen: targetScreen, cachedContent: content)
         }
+    }
+
+    /// 供编辑器松手时取出预截冻结帧与已缓存的 SCShareableContent。
+    func takePrefetchedCapture(for screen: NSScreen) async -> (content: SCShareableContent?, frozen: CGImage?) {
+        let image: CGImage?
+        if let task = prefetchTask, screen.displayID == prefetchDisplayID {
+            image = await task.value
+        } else {
+            prefetchTask?.cancel()
+            image = nil
+        }
+        prefetchTask = nil
+        let content = cachedContent
+        cachedContent = nil
+        return (content, image)
     }
 
     /// 移交目标屏幕的覆盖窗口给编辑器原地复用，关闭其余屏幕的覆盖窗口，
@@ -113,6 +143,9 @@ final class CaptureOverlayController {
     }
 
     func close() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        cachedContent = nil
         for entry in windows {
             entry.window.orderOut(nil)
             entry.window.contentView = nil
