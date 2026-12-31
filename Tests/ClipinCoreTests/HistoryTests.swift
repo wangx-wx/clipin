@@ -136,4 +136,26 @@ struct HistoryTests {
         #expect(a != ContentHash.sha256Hex(Data("other".utf8)))
         #expect(a.count == 64)
     }
+
+    @Test("键盘上下流索引：空列表返回 nil，正常增减并在首尾钳制")
+    func keyboardNavigationSelectionIndex() {
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: 0, count: 0, delta: 1) == nil)
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: -1, count: 3, delta: 1) == 0)
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: -1, count: 3, delta: -1) == 0)
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: 0, count: 3, delta: 1) == 1)
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: 2, count: 3, delta: 1) == 2)
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: 1, count: 3, delta: -1) == 0)
+        #expect(HistoryPanelLogic.nextSelectionIndex(current: 0, count: 3, delta: -1) == 0)
+    }
+
+    @Test("双栏右侧预览元数据文案：区分图片像素尺寸与文字字符数")
+    func previewMetaText() {
+        let img = HistoryItem(
+            kind: .image, imageHash: "h", pixelWidth: 1920, pixelHeight: 1080,
+            sourceAppName: "Clipin", createdAt: t0)
+        let txt = HistoryItem(
+            kind: .text, text: "Hello Clipin", sourceAppName: "终端", createdAt: t0)
+        #expect(HistoryPanelLogic.previewMeta(for: img, relativeTime: "刚刚") == "图片 · 1920×1080 · 刚刚")
+        #expect(HistoryPanelLogic.previewMeta(for: txt, relativeTime: "3 分钟前") == "文字 · 12 字符 · 3 分钟前")
+    }
 }

@@ -1,17 +1,28 @@
 import AppKit
+import Darwin
 import ClipinCore
 
-/// 可成为 key window 的无边框面板（搜索框需要键盘焦点）。
+/// 可成为 key window 且在窗口级统一接管键盘流的无边框面板：
+/// 无论焦点在搜索框还是列表，↑/↓/Enter/Esc/⌘⌫ 均始终生效（中文 IME 组字期间除外）。
 final class HistoryPanel: NSPanel {
+    var onKeyEvent: ((NSEvent) -> Bool)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, onKeyEvent?(event) == true {
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
-/// 剪切板历史面板：360×480、圆角 12、材质背景、屏幕居中偏上。
-/// 按需创建、关闭释放；失焦或 Esc 关闭。
+/// 剪切板历史面板（方案 B · 双栏实时预览）：620×450、圆角 14、轻量底板。
+/// 顶部通栏搜索 + 左列表右实时预览 + 底部键盘提示栏；按需创建、关闭彻底释放。
 @MainActor
 final class HistoryPanelController: NSObject, NSWindowDelegate,
-    NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
 
     private let service: ClipboardHistoryService
     private var settings: Settings
@@ -22,12 +33,18 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     private let onClose: () -> Void
 
     private var panel: HistoryPanel!
-    private var searchField: NSSearchField!
+    private var searchField: NSTextField!
+    private var countBadge: NSTextField!
     private var tableView: NSTableView!
+    private var previewPane: HistoryPreviewPaneView!
     private var emptyLabel: NSTextField!
-    private var pauseSwitch: NSSwitch!
+    private var pauseButton: NSButton!
+
     private var displayedItems: [HistoryItem] = []
     private var searchWorkItem: DispatchWorkItem?
+    private let thumbnailCache = NSCache<NSString, NSImage>()
+    private let previewCache = NSCache<NSString, NSImage>()
+    private var didNotifyClose = false
 
     init(
         service: ClipboardHistoryService,
@@ -46,28 +63,35 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         self.openSettings = openSettings
         self.onClose = onClose
         super.init()
+        thumbnailCache.countLimit = 80
+        previewCache.countLimit = 8
         buildPanel()
     }
 
     func show() {
-        reload(query: "")
         searchField.stringValue = ""
+        reload(query: "")
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
-        if !displayedItems.isEmpty {
-            tableView.selectRowIndexes([0], byExtendingSelection: false)
-        }
+        selectRow(0)
     }
 
-    private var didNotifyClose = false
-
     func close() {
+        searchWorkItem?.cancel()
+        searchWorkItem = nil
+        panel.onKeyEvent = nil
         panel.orderOut(nil)
-        // orderOut 不触发 windowWillClose，在此统一通知释放控制器（只通知一次）。
+        previewPane?.clearPreview()
+        thumbnailCache.removeAllObjects()
+        previewCache.removeAllObjects()
+        panel.contentView = nil
         guard !didNotifyClose else { return }
         didNotifyClose = true
+        DispatchQueue.main.async {
+            malloc_zone_pressure_relief(nil, 0)
+        }
         onClose()
     }
 
@@ -75,7 +99,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
 
     private func buildPanel() {
         panel = HistoryPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 450),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.isFloatingPanel = true
@@ -86,28 +110,92 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.onKeyEvent = { [weak self] event in
+            self?.handleKeyEvent(event) ?? false
+        }
 
-        let effectView = NSVisualEffectView()
-        effectView.material = .popover
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 12
-        effectView.layer?.masksToBounds = true
-        panel.contentView = effectView
+        let surface = HistoryPanelSurfaceView(frame: panel.contentRect(forFrameRect: panel.frame))
+        panel.contentView = surface
 
-        searchField = NSSearchField()
-        searchField.placeholderString = "搜索剪切板历史"
-        searchField.delegate = self
+        let searchBar = buildSearchBar()
+        let topSep = makeSeparator(horizontal: true)
+        let splitBody = buildSplitBody()
+        let bottomSep = makeSeparator(horizontal: true)
+        let footer = buildFooter()
+
+        let root = NSStackView(views: [searchBar, topSep, splitBody, bottomSep, footer])
+        root.orientation = .vertical
+        root.spacing = 0
+        root.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(root)
+
+        NSLayoutConstraint.activate([
+            root.topAnchor.constraint(equalTo: surface.topAnchor),
+            root.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            root.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            searchBar.widthAnchor.constraint(equalTo: root.widthAnchor),
+            topSep.widthAnchor.constraint(equalTo: root.widthAnchor),
+            splitBody.widthAnchor.constraint(equalTo: root.widthAnchor),
+            bottomSep.widthAnchor.constraint(equalTo: root.widthAnchor),
+            footer.widthAnchor.constraint(equalTo: root.widthAnchor),
+        ])
+    }
+
+    private func buildSearchBar() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.heightAnchor.constraint(equalToConstant: 46).isActive = true
+
+        let icon = NSImageView(image: NSImage(
+            systemSymbolName: "magnifyingglass", accessibilityDescription: nil) ?? NSImage())
+        icon.contentTintColor = .secondaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        searchField = NSTextField()
+        searchField.isBordered = false
+        searchField.drawsBackground = false
         searchField.focusRingType = .none
+        searchField.font = .systemFont(ofSize: 15)
+        searchField.placeholderString = "搜索剪切板历史…"
+        searchField.delegate = self
         searchField.setAccessibilityLabel("搜索剪切板历史")
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+
+        countBadge = NSTextField(labelWithString: "")
+        countBadge.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        countBadge.textColor = .secondaryLabelColor
+        countBadge.alignment = .right
+        countBadge.translatesAutoresizingMaskIntoConstraints = false
+
+        container.addSubview(icon)
+        container.addSubview(searchField)
+        container.addSubview(countBadge)
+
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
+            icon.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+            searchField.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            searchField.trailingAnchor.constraint(equalTo: countBadge.leadingAnchor, constant: -10),
+            searchField.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            countBadge.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            countBadge.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        return container
+    }
+
+    private func buildSplitBody() -> NSView {
+        let body = NSView()
+        body.translatesAutoresizingMaskIntoConstraints = false
 
         tableView = NSTableView()
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
-        column.width = 360
+        column.width = 268
         tableView.addTableColumn(column)
         tableView.headerView = nil
-        tableView.rowHeight = 52
+        tableView.rowHeight = 48
         tableView.dataSource = self
         tableView.delegate = self
         tableView.selectionHighlightStyle = .none
@@ -121,71 +209,99 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
         scrollView.autohidesScrollers = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
 
-        emptyLabel = NSTextField(labelWithString: "暂无剪切板历史，复制文字或图片后会出现在这里")
-        emptyLabel.font = .systemFont(ofSize: 12)
+        emptyLabel = NSTextField(labelWithString: "暂无剪切板历史")
+        emptyLabel.font = .systemFont(ofSize: 12.5)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
-
-        let footer = buildFooter()
-
-        let stack = NSStackView(views: [searchField, scrollView, footer])
-        stack.orientation = .vertical
-        stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 10, right: 12)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(stack)
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(emptyLabel)
+
+        let divider = makeSeparator(horizontal: false)
+
+        previewPane = HistoryPreviewPaneView(frame: .zero)
+        previewPane.translatesAutoresizingMaskIntoConstraints = false
+        previewPane.onPrimaryAction = { [weak self] in
+            if let item = self?.selectedItem { self?.onChoose(item) }
+        }
+        previewPane.onPin = { [weak self] in
+            if let item = self?.selectedItem { self?.onPin(item) }
+        }
+        previewPane.onDelete = { [weak self] in
+            self?.deleteSelected()
+        }
+
+        body.addSubview(scrollView)
+        body.addSubview(emptyLabel)
+        body.addSubview(divider)
+        body.addSubview(previewPane)
+
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: effectView.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            searchField.heightAnchor.constraint(equalToConstant: 30),
-            emptyLabel.centerXAnchor.constraint(equalTo: effectView.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: effectView.centerYAnchor),
-            emptyLabel.leadingAnchor.constraint(
-                greaterThanOrEqualTo: effectView.leadingAnchor, constant: 24),
-            emptyLabel.trailingAnchor.constraint(
-                lessThanOrEqualTo: effectView.trailingAnchor, constant: -24),
+            scrollView.topAnchor.constraint(equalTo: body.topAnchor, constant: 6),
+            scrollView.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -6),
+            scrollView.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            scrollView.widthAnchor.constraint(equalToConstant: 268),
+            emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
+            divider.leadingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            divider.topAnchor.constraint(equalTo: body.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: body.bottomAnchor),
+            previewPane.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
+            previewPane.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            previewPane.topAnchor.constraint(equalTo: body.topAnchor),
+            previewPane.bottomAnchor.constraint(equalTo: body.bottomAnchor),
         ])
+        return body
     }
 
     private func buildFooter() -> NSView {
-        let pauseLabel = NSTextField(labelWithString: "暂停记录")
-        pauseLabel.font = .systemFont(ofSize: 12)
-        pauseLabel.textColor = .secondaryLabelColor
-
-        pauseSwitch = NSSwitch()
-        pauseSwitch.controlSize = .small
-        pauseSwitch.state = settings.pauseRecording ? .on : .off
-        pauseSwitch.target = self
-        pauseSwitch.action = #selector(pauseToggled)
-        pauseSwitch.setAccessibilityLabel("暂停记录")
+        let hints = NSTextField(labelWithString: "↑↓ 切换   ↵ 确认   ⌘⌫ 删除   Esc 关闭")
+        hints.font = .systemFont(ofSize: 11.5)
+        hints.textColor = .tertiaryLabelColor
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
+        pauseButton = makeFooterButton(
+            settings.pauseRecording ? "已暂停" : "暂停记录",
+            #selector(pauseToggled))
+        if settings.pauseRecording {
+            pauseButton.contentTintColor = Theme.accent
+        }
         let clearButton = makeFooterButton("清空", #selector(clearClicked))
         let settingsButton = makeFooterButton("设置", #selector(settingsClicked))
 
         let footer = NSStackView(views: [
-            pauseLabel, pauseSwitch, spacer, clearButton, settingsButton,
+            hints, spacer, pauseButton, clearButton, settingsButton,
         ])
         footer.orientation = .horizontal
         footer.alignment = .centerY
-        footer.spacing = 8
+        footer.spacing = 10
+        footer.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        footer.heightAnchor.constraint(equalToConstant: 34).isActive = true
         return footer
     }
 
     private func makeFooterButton(_ title: String, _ action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         button.isBordered = false
-        button.font = .systemFont(ofSize: 12)
+        button.font = .systemFont(ofSize: 11.5, weight: .medium)
         button.contentTintColor = .secondaryLabelColor
         button.setAccessibilityLabel(title)
         return button
+    }
+
+    private func makeSeparator(horizontal: Bool) -> NSBox {
+        let box = NSBox()
+        box.boxType = .separator
+        box.translatesAutoresizingMaskIntoConstraints = false
+        if horizontal {
+            box.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        } else {
+            box.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        }
+        return box
     }
 
     /// 屏幕居中偏上（Spotlight 式）：水平居中，中心略高于屏幕中心。
@@ -199,15 +315,57 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         panel.setFrameOrigin(origin)
     }
 
-    // MARK: - 数据
+    // MARK: - 键盘流（窗口级统一拦截，永不因焦点切换失灵）
+
+    private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        // 中文等输入法正在组字/选词时，不抢走回车和方向键。
+        if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() {
+            return false
+        }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        switch event.keyCode {
+        case 126: // Up
+            moveSelection(by: -1)
+            return true
+        case 125: // Down
+            moveSelection(by: 1)
+            return true
+        case 36, 76: // Return / Keypad Enter
+            if let item = selectedItem {
+                onChoose(item)
+            }
+            return true
+        case 53: // Escape
+            close()
+            return true
+        case 51 where modifiers.contains(.command): // ⌘⌫
+            deleteSelected()
+            return true
+        default:
+            // 若焦点在列表或按钮上、用户直接输入普通字符，自动把焦点交回搜索框。
+            if modifiers.isDisjoint(with: [.command, .control, .option]),
+               !(panel.firstResponder is NSTextView),
+               let chars = event.characters,
+               chars.unicodeScalars.contains(where: { !CharacterSet.controlCharacters.contains($0) }) {
+                panel.makeFirstResponder(searchField)
+            }
+            return false
+        }
+    }
+
+    // MARK: - 数据与预览
 
     private func reload(query: String) {
         displayedItems = service.search(query)
         tableView.reloadData()
         emptyLabel.isHidden = !displayedItems.isEmpty
-        emptyLabel.stringValue = query.isEmpty
-            ? "暂无剪切板历史，复制文字或图片后会出现在这里"
-            : "没有匹配的历史"
+        emptyLabel.stringValue = query.isEmpty ? "暂无剪切板历史" : "没有匹配的历史"
+        countBadge.stringValue = settings.pauseRecording
+            ? "已暂停"
+            : "\(displayedItems.count) 条"
+        if displayedItems.isEmpty {
+            previewPane.show(item: nil, previewImage: nil, autoPaste: settings.autoPaste)
+        }
     }
 
     private var selectedItem: HistoryItem? {
@@ -216,12 +374,59 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         return displayedItems[row]
     }
 
+    private func selectRow(_ row: Int) {
+        guard displayedItems.indices.contains(row) else {
+            previewPane.show(item: nil, previewImage: nil, autoPaste: settings.autoPaste)
+            return
+        }
+        tableView.selectRowIndexes([row], byExtendingSelection: false)
+        tableView.scrollRowToVisible(row)
+        refreshPreview()
+    }
+
     private func moveSelection(by delta: Int) {
-        guard !displayedItems.isEmpty else { return }
-        let current = max(0, tableView.selectedRow)
-        let next = min(max(0, current + delta), displayedItems.count - 1)
-        tableView.selectRowIndexes([next], byExtendingSelection: false)
-        tableView.scrollRowToVisible(next)
+        guard let next = HistoryPanelLogic.nextSelectionIndex(
+            current: tableView.selectedRow,
+            count: displayedItems.count,
+            delta: delta
+        ) else { return }
+        selectRow(next)
+    }
+
+    private func refreshPreview() {
+        guard let item = selectedItem else {
+            previewPane.show(item: nil, previewImage: nil, autoPaste: settings.autoPaste)
+            return
+        }
+        let previewImage = item.kind == .image ? cachedPreviewImage(for: item) : nil
+        previewPane.show(
+            item: item, previewImage: previewImage, autoPaste: settings.autoPaste)
+    }
+
+    private func cachedThumbnail(for item: HistoryItem) -> NSImage? {
+        guard let hash = item.imageHash else { return nil }
+        let key = hash as NSString
+        if let cached = thumbnailCache.object(forKey: key) {
+            return cached
+        }
+        guard let url = service.thumbnailURL(for: item),
+              let image = NSImage(contentsOf: url)
+        else { return nil }
+        thumbnailCache.setObject(image, forKey: key)
+        return image
+    }
+
+    private func cachedPreviewImage(for item: HistoryItem) -> NSImage? {
+        guard let hash = item.imageHash else { return nil }
+        let key = hash as NSString
+        if let cached = previewCache.object(forKey: key) {
+            return cached
+        }
+        guard let data = service.imageData(for: item),
+              let image = HistoryImageDecoder.makePreviewImage(from: data)
+        else { return cachedThumbnail(for: item) }
+        previewCache.setObject(image, forKey: key)
+        return image
     }
 
     private func deleteSelected() {
@@ -230,8 +435,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         service.remove(id: item.id)
         reload(query: searchField.stringValue)
         if !displayedItems.isEmpty {
-            let next = min(row, displayedItems.count - 1)
-            tableView.selectRowIndexes([next], byExtendingSelection: false)
+            selectRow(min(row, displayedItems.count - 1))
         }
     }
 
@@ -243,7 +447,12 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     }
 
     @objc private func pauseToggled() {
-        settings.pauseRecording = pauseSwitch.state == .on
+        settings.pauseRecording.toggle()
+        pauseButton.title = settings.pauseRecording ? "已暂停" : "暂停记录"
+        pauseButton.contentTintColor = settings.pauseRecording
+            ? Theme.accent : .secondaryLabelColor
+        countBadge.stringValue = settings.pauseRecording
+            ? "已暂停" : "\(displayedItems.count) 条"
         onSettingsChange(settings)
     }
 
@@ -256,6 +465,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         alert.buttons.first?.hasDestructiveAction = true
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         service.clearAll()
+        thumbnailCache.removeAllObjects()
+        previewCache.removeAllObjects()
         reload(query: searchField.stringValue)
     }
 
@@ -264,7 +475,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         openSettings()
     }
 
-    // MARK: - NSWindowDelegate
+    // MARK: - NSWindowDelegate & 搜索
 
     func windowDidResignKey(_ notification: Notification) {
         close()
@@ -274,8 +485,6 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         close()
     }
 
-    // MARK: - 搜索（防抖约 80ms）
-
     func controlTextDidChange(_ notification: Notification) {
         searchWorkItem?.cancel()
         let query = searchField.stringValue
@@ -284,40 +493,12 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
                 guard let self else { return }
                 self.reload(query: query)
                 if !self.displayedItems.isEmpty {
-                    self.tableView.selectRowIndexes([0], byExtendingSelection: false)
+                    self.selectRow(0)
                 }
             }
         }
         searchWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: workItem)
-    }
-
-    /// 键盘流：上下选、回车复制、⌘⌫ 删除、Esc 关闭。
-    func control(
-        _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
-    ) -> Bool {
-        switch commandSelector {
-        case #selector(NSResponder.moveUp(_:)):
-            moveSelection(by: -1)
-            return true
-        case #selector(NSResponder.moveDown(_:)):
-            moveSelection(by: 1)
-            return true
-        case #selector(NSResponder.insertNewline(_:)):
-            if let item = selectedItem { onChoose(item) }
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            close()
-            return true
-        case #selector(NSResponder.deleteBackward(_:)):
-            if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
-                deleteSelected()
-                return true
-            }
-            return false
-        default:
-            return false
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: workItem)
     }
 
     // MARK: - NSTableView
@@ -332,6 +513,10 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         HistoryRowView()
     }
 
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        refreshPreview()
+    }
+
     func tableView(
         _ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int
     ) -> NSView? {
@@ -340,16 +525,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         ) as? HistoryCellView ?? HistoryCellView()
         cell.identifier = HistoryCellView.reuseIdentifier
         let item = displayedItems[row]
-        cell.configure(item: item, thumbnailURL: service.thumbnailURL(for: item))
-        cell.onCopy = { [weak self] in self?.onChoose(item) }
-        cell.onDelete = { [weak self] in
-            guard let self else { return }
-            self.service.remove(id: item.id)
-            self.reload(query: self.searchField.stringValue)
-        }
-        cell.onPin = { [weak self] in
-            self?.onPin(item)
-        }
+        cell.configure(item: item, thumbnail: cachedThumbnail(for: item))
         return cell
     }
 }

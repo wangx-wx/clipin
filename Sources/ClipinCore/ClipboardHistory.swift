@@ -112,3 +112,27 @@ public struct ClipboardHistory: Equatable, Sendable {
         }
     }
 }
+
+/// 剪切板历史面板纯逻辑：键盘导航索引与右侧预览元数据文案。
+public enum HistoryPanelLogic {
+    /// 计算上下键移动后的目标行索引；空列表返回 nil，首尾钳制不越界。
+    public static func nextSelectionIndex(current: Int, count: Int, delta: Int) -> Int? {
+        guard count > 0 else { return nil }
+        if current < 0 { return 0 }
+        return min(max(0, current + delta), count - 1)
+    }
+
+    /// 右侧预览区元数据摘要（图片显示像素尺寸，文字显示字符数）。
+    public static func previewMeta(for item: HistoryItem, relativeTime: String) -> String {
+        switch item.kind {
+        case .image:
+            if let w = item.pixelWidth, let h = item.pixelHeight {
+                return "图片 · \(w)×\(h) · \(relativeTime)"
+            }
+            return "图片 · \(relativeTime)"
+        case .text:
+            let count = item.text?.count ?? 0
+            return "文字 · \(count) 字符 · \(relativeTime)"
+        }
+    }
+}
