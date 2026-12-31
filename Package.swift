@@ -12,16 +12,27 @@ let package = Package(
             name: "ClipinCore",
             path: "Sources/ClipinCore"
         ),
-        // AppKit 菜单栏应用本体。
-        .executableTarget(
-            name: "Clipin",
+        // AppKit 界面与应用核心模块：供可执行入口与 UI 自动化测试共同导入。
+        .target(
+            name: "ClipinApp",
             dependencies: ["ClipinCore"],
             path: "Sources/Clipin"
+        ),
+        // AppKit 菜单栏应用可执行入口。
+        .executableTarget(
+            name: "Clipin",
+            dependencies: ["ClipinApp"],
+            path: "Sources/ClipinMain"
         ),
         .testTarget(
             name: "ClipinCoreTests",
             dependencies: ["ClipinCore"],
             path: "Tests/ClipinCoreTests"
+        ),
+        .testTarget(
+            name: "ClipinUITests",
+            dependencies: ["ClipinApp", "ClipinCore"],
+            path: "Tests/ClipinUITests"
         ),
     ]
 )

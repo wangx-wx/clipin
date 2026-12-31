@@ -174,7 +174,23 @@ struct HistoryTests {
     func previewPixelLimitByScale() {
         #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 320, backingScale: 1) == 320)
         #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 320, backingScale: 2) == 640)
+        #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 520, backingScale: 2) == 1024)
         #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 10, backingScale: 1) == 128)
         #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 2000, backingScale: 3) == 1024)
+    }
+
+    @Test("剪切板历史面板默认 840×580，小屏留边收缩且不低于最小尺寸")
+    func panelSizeDefaultsAndClamps() {
+        let standard = HistoryPanelLogic.panelSize(visibleWidth: 1512, visibleHeight: 944)
+        #expect(standard.width == 840)
+        #expect(standard.height == 580)
+
+        let compact = HistoryPanelLogic.panelSize(visibleWidth: 800, visibleHeight: 540)
+        #expect(compact.width == 752)
+        #expect(compact.height == 492)
+
+        let tiny = HistoryPanelLogic.panelSize(visibleWidth: 500, visibleHeight: 400)
+        #expect(tiny.width == 620)
+        #expect(tiny.height == 450)
     }
 }

@@ -71,11 +71,14 @@ enum PNGExport {
     }
 
     static func presentAlert(title: String, message: String) {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: "好")
-        alert.runModal()
+        ClipinDialogPanel.present(
+            width: 360,
+            tone: .warning,
+            symbolName: "exclamationmark.circle",
+            title: title,
+            message: message,
+            actions: [
+                .init(title: "好", style: .primary),
+            ])
     }
 }

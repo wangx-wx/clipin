@@ -475,12 +475,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         let enabled = sender.state == .on
         if let failure = LaunchAtLogin.setEnabled(enabled) {
             sender.state = LaunchAtLogin.isEnabled ? .on : .off
-            let alert = NSAlert()
-            alert.messageText = enabled ? "开启开机启动失败" : "关闭开机启动失败"
-            alert.informativeText =
-                "\(failure)\n若 Clipin 不在「应用程序」文件夹中，请先移入后再试。"
-            alert.addButton(withTitle: "好")
-            alert.runModal()
+            ClipinDialogPanel.present(
+                width: 360,
+                tone: .warning,
+                symbolName: "exclamationmark.triangle",
+                title: enabled ? "开启开机启动失败" : "关闭开机启动失败",
+                message: "\(failure)\n若 Clipin 不在「应用程序」文件夹中，请先移入后再试。",
+                actions: [
+                    .init(title: "好", style: .primary),
+                ])
             return
         }
         settings.launchAtLogin = enabled
@@ -566,14 +569,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     }
 
     @objc private func clearHistory(_ sender: NSButton) {
-        let alert = NSAlert()
-        alert.messageText = "清空全部剪切板历史？"
-        alert.informativeText = "所有文字与图片记录将被删除，此操作不可撤销。"
-        alert.addButton(withTitle: "清空")
-        alert.addButton(withTitle: "取消")
-        alert.buttons.first?.hasDestructiveAction = true
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        onClearHistory()
+        ClipinDialogPanel.present(
+            tag: "history.clear",
+            width: 360,
+            tone: .danger,
+            symbolName: "trash",
+            title: "清空全部剪切板历史？",
+            message: "所有文字与图片记录将被永久删除，此操作不可撤销。",
+            actions: [
+                .init(title: "取消", style: .secondary),
+                .init(title: "清空历史", style: .danger) { [weak self] in
+                    self?.onClearHistory()
+                },
+            ])
     }
 
     @objc private func openScreenRecordingSettings(_ sender: NSButton) {

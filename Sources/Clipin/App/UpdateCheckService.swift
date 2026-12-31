@@ -2,40 +2,36 @@ import AppKit
 import ClipinCore
 
 /// 检查更新与一键应用内更新服务（零第三方依赖、平时零后台联网）：
-/// 用户手动触发 → 请求 GitHub Releases latest → 支持一键下载 DMG、校验 SHA-256、替换并重启。
+/// 优先请求 GitHub Releases API；触发限流（如 403）时自动回落网页 `/releases/latest` 重定向；
+/// 全部提示均采用非模态面板，避免 `NSAlert.runModal()` 阻塞全局快捷键。
 @MainActor
 enum UpdateCheckService {
-    private static let latestReleaseAPI = URL(
+    private nonisolated static let latestReleaseAPI = URL(
         string: "https://api.github.com/repos/wangx-wx/clipin/releases/latest")!
+    private nonisolated static let latestReleaseWebURL = URL(
+        string: "https://github.com/wangx-wx/clipin/releases/latest")!
     private static let releasesPageURL = URL(
         string: "https://github.com/wangx-wx/clipin/releases")!
 
     private static var busy = false
+    private static var activePrompt: ClipinDialogPanel?
 
     static var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
     }
 
     static func checkForUpdates() {
-        guard !busy else { return }
+        guard !busy else {
+            activePrompt?.makeKeyAndOrderFront(nil)
+            return
+        }
         busy = true
         let version = currentVersion
         ClipinLog.info("update", "checking updates (current=v\(version))")
 
         Task {
             do {
-                var request = URLRequest(url: latestReleaseAPI, timeoutInterval: 12)
-                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-                request.setValue("Clipin/\(version)", forHTTPHeaderField: "User-Agent")
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse,
-                      (200...299).contains(http.statusCode) else {
-                    busy = false
-                    ClipinLog.error("update", "latest release HTTP status invalid")
-                    presentFailure(message: "暂未获取到发布信息，可前往 GitHub Releases 页面查看。")
-                    return
-                }
-                let release = try JSONDecoder().decode(GitHubReleaseInfo.self, from: data)
+                let release = try await fetchLatestRelease(userAgentVersion: version)
                 guard let result = UpdateChecker.evaluate(
                     currentVersion: version, release: release) else {
                     busy = false
@@ -48,48 +44,110 @@ enum UpdateCheckService {
             } catch {
                 busy = false
                 ClipinLog.error("update", "check failed: \(error.localizedDescription)")
-                presentFailure(message: "网络连接失败，请稍后重试或直接访问 GitHub Releases。")
+                presentFailure(message: "暂未获取到发布信息，可稍后重试或直接访问 GitHub Releases。")
             }
         }
     }
 
+    /// 优先拉取 GitHub Releases API；遇到非 2xx（常见为共享 IP 403 限流）自动回落网页重定向解析。
+    private nonisolated static func fetchLatestRelease(
+        userAgentVersion: String
+    ) async throws -> GitHubReleaseInfo {
+        do {
+            var request = URLRequest(url: latestReleaseAPI, timeoutInterval: 10)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("Clipin/\(userAgentVersion)", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                return try JSONDecoder().decode(GitHubReleaseInfo.self, from: data)
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            ClipinLog.error("update", "API status=\(status), falling back to web redirect")
+        } catch {
+            ClipinLog.error("update", "API request error: \(error.localizedDescription), falling back")
+        }
+
+        var headReq = URLRequest(url: latestReleaseWebURL, timeoutInterval: 10)
+        headReq.httpMethod = "HEAD"
+        headReq.setValue("Clipin/\(userAgentVersion)", forHTTPHeaderField: "User-Agent")
+        let (_, webResp) = try await URLSession.shared.data(for: headReq)
+        guard let finalURL = webResp.url,
+              let fallback = UpdateChecker.fallbackRelease(fromRedirectURL: finalURL, arch: currentArch())
+        else {
+            throw UpdateInstallError.fetchFailed
+        }
+        ClipinLog.info("update", "fallback resolved tag=\(fallback.tagName)")
+        return fallback
+    }
+
+    private nonisolated static func currentArch() -> String {
+        #if arch(arm64)
+        return "arm64"
+        #else
+        return "x86_64"
+        #endif
+    }
+
     private static func presentResult(_ result: UpdateCheckResult, release: GitHubReleaseInfo) {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
         switch result {
         case .upToDate(let current):
             ClipinLog.info("update", "already up to date (v\(current))")
-            alert.messageText = "当前已是最新版本"
-            alert.informativeText = "Clipin v\(current) 已是最新公开版本。"
-            alert.addButton(withTitle: "好")
-            alert.runModal()
+            activePrompt?.dismiss()
+            activePrompt = ClipinDialogPanel.present(
+                width: 380,
+                tone: .success,
+                symbolName: "checkmark.circle",
+                title: "已是最新版本",
+                badge: "v\(current)",
+                message: "当前安装的 Clipin 已是最新正式版本，无需更新。",
+                actions: [
+                    .init(title: "好", style: .primary),
+                ],
+                onDismiss: { activePrompt = nil })
         case .updateAvailable(let latest, let url, let notes):
             ClipinLog.info("update", "update available: v\(latest)")
-            alert.messageText = "发现新版本 v\(latest)"
             let preview = notes.isEmpty
-                ? "当前版本 v\(currentVersion)，是否立即下载并更新？"
+                ? "可直接在应用内下载、校验 SHA-256 并自动重启完成更新。"
                 : String(notes.prefix(320))
-            alert.informativeText = preview
+            activePrompt?.dismiss()
             if let dmgURL = release.dmgDownloadURL {
-                alert.addButton(withTitle: "立即更新")
-                alert.addButton(withTitle: "前往下载")
-                alert.addButton(withTitle: "稍后")
-                let choice = alert.runModal()
-                if choice == .alertFirstButtonReturn {
-                    downloadAndInstall(
-                        dmgURL: dmgURL,
-                        sha256URL: release.sha256DownloadURL,
-                        latestVersion: latest,
-                        fallbackPageURL: url)
-                } else if choice == .alertSecondButtonReturn {
-                    NSWorkspace.shared.open(url)
-                }
+                activePrompt = ClipinDialogPanel.present(
+                    width: 380,
+                    tone: .accent,
+                    symbolName: "arrow.down.circle",
+                    title: "发现新版本",
+                    badge: "v\(currentVersion) → v\(latest)",
+                    message: preview,
+                    leadingLinkTitle: "查看更新日志",
+                    leadingLinkHandler: {
+                        NSWorkspace.shared.open(url)
+                    },
+                    actions: [
+                        .init(title: "稍后", style: .secondary),
+                        .init(title: "下载并更新", style: .primary) {
+                            downloadAndInstall(
+                                dmgURL: dmgURL,
+                                sha256URL: release.sha256DownloadURL,
+                                latestVersion: latest,
+                                fallbackPageURL: url)
+                        },
+                    ],
+                    onDismiss: { activePrompt = nil })
             } else {
-                alert.addButton(withTitle: "前往下载")
-                alert.addButton(withTitle: "稍后")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    NSWorkspace.shared.open(url)
-                }
+                activePrompt = ClipinDialogPanel.present(
+                    width: 380,
+                    tone: .accent,
+                    symbolName: "arrow.down.circle",
+                    title: "发现新版本",
+                    badge: "v\(currentVersion) → v\(latest)",
+                    message: preview,
+                    actions: [
+                        .init(title: "稍后", style: .secondary),
+                        .init(title: "前往下载", style: .primary) {
+                            NSWorkspace.shared.open(url)
+                        },
+                    ],
+                    onDismiss: { activePrompt = nil })
             }
         }
     }
@@ -113,13 +171,13 @@ enum UpdateCheckService {
         }
 
         busy = true
-        let progressPanel = makeProgressPanel(version: latestVersion)
-        progressPanel.center()
-        progressPanel.makeKeyAndOrderFront(nil)
+        let progressPanel = ClipinProgressPanel.present(
+            title: "正在更新 Clipin",
+            message: "正在下载并校验 v\(latestVersion) 安装包…")
 
         Task {
             defer {
-                progressPanel.orderOut(nil)
+                progressPanel.dismiss()
                 busy = false
             }
             do {
@@ -215,56 +273,25 @@ enum UpdateCheckService {
         NSApp.terminate(nil)
     }
 
-    private static func makeProgressPanel(version: String) -> NSPanel {
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 84),
-            styleMask: [.titled],
-            backing: .buffered, defer: false)
-        panel.title = "正在更新 Clipin"
-        panel.isReleasedWhenClosed = false
-        panel.level = .floating
-
-        let indicator = NSProgressIndicator()
-        indicator.style = .bar
-        indicator.isIndeterminate = true
-        indicator.startAnimation(nil)
-
-        let label = NSTextField(labelWithString: "正在下载并校验 v\(version)…")
-        label.font = .systemFont(ofSize: 12.5)
-        label.textColor = .secondaryLabelColor
-
-        let stack = NSStackView(views: [label, indicator])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        panel.contentView?.addSubview(stack)
-        if let content = panel.contentView {
-            NSLayoutConstraint.activate([
-                stack.topAnchor.constraint(equalTo: content.topAnchor),
-                stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-                stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-                indicator.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
-            ])
-        }
-        return panel
-    }
-
     private static func presentFailure(message: String, fallbackURL: URL = releasesPageURL) {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "检查更新未完成"
-        alert.informativeText = message
-        alert.addButton(withTitle: "打开 Releases 页面")
-        alert.addButton(withTitle: "关闭")
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(fallbackURL)
-        }
+        activePrompt?.dismiss()
+        activePrompt = ClipinDialogPanel.present(
+            width: 380,
+            tone: .warning,
+            symbolName: "exclamationmark.triangle",
+            title: "检查更新未完成",
+            message: message,
+            actions: [
+                .init(title: "关闭", style: .secondary),
+                .init(title: "打开 Releases", style: .primary) {
+                    NSWorkspace.shared.open(fallbackURL)
+                },
+            ],
+            onDismiss: { activePrompt = nil })
     }
 
     private enum UpdateInstallError: LocalizedError {
+        case fetchFailed
         case downloadFailed
         case checksumMismatch
         case appNotFoundInDMG
@@ -272,6 +299,7 @@ enum UpdateCheckService {
 
         var errorDescription: String? {
             switch self {
+            case .fetchFailed: return "获取最新版本失败"
             case .downloadFailed: return "下载安装包失败"
             case .checksumMismatch: return "SHA-256 校验未通过"
             case .appNotFoundInDMG: return "安装包中未找到 Clipin.app"

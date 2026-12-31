@@ -150,4 +150,15 @@ public enum HistoryPanelLogic {
         let raw = Int((Double(max(1, displayMaxSide)) * scale).rounded())
         return min(max(raw, 128), 1024)
     }
+
+    /// 剪切板历史面板默认 840×580（左侧 268pt + 右侧大预览区），小屏时留 48pt 边距收缩且不低于 620×450。
+    public static func panelSize(
+        visibleWidth: Double,
+        visibleHeight: Double
+    ) -> (width: Double, height: Double) {
+        let margin = 48.0
+        let width = min(840.0, max(620.0, visibleWidth - margin))
+        let height = min(580.0, max(450.0, visibleHeight - margin))
+        return (width, height)
+    }
 }

@@ -18,7 +18,7 @@ final class HistoryPanel: NSPanel {
     }
 }
 
-/// 剪切板历史面板（方案 B · 双栏实时预览）：620×450、圆角 14、轻量底板。
+/// 剪切板历史面板（方案 B · 双栏实时预览）：默认 840×580（左侧 268pt + 右侧大预览区）、圆角 14、轻量底板。
 /// 顶部通栏搜索 + 左列表右实时预览 + 底部键盘提示栏；按需创建、关闭彻底释放。
 @MainActor
 final class HistoryPanelController: NSObject, NSWindowDelegate,
@@ -33,6 +33,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     private let onClose: () -> Void
 
     private var panel: HistoryPanel!
+    var windowForTesting: NSPanel { panel }
     private var searchField: NSSearchField!
     private var countBadge: NSTextField!
     private var tableView: NSTableView!
@@ -114,7 +115,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
 
     private func buildPanel() {
         panel = HistoryPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 450),
+            contentRect: NSRect(x: 0, y: 0, width: 840, height: 580),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.isFloatingPanel = true
@@ -129,8 +130,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
             self?.handleKeyEvent(event) ?? false
         }
 
-        panel.minSize = NSSize(width: 620, height: 450)
-        panel.maxSize = NSSize(width: 620, height: 450)
+        panel.minSize = NSSize(width: 840, height: 580)
+        panel.maxSize = NSSize(width: 840, height: 580)
         let surface = HistoryPanelSurfaceView(frame: panel.contentRect(forFrameRect: panel.frame))
         panel.contentView = surface
 
@@ -140,23 +141,33 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         let bottomSep = makeSeparator(horizontal: true)
         let footer = buildFooter()
 
-        let root = NSStackView(views: [searchBar, topSep, splitBody, bottomSep, footer])
-        root.orientation = .vertical
-        root.spacing = 0
-        root.translatesAutoresizingMaskIntoConstraints = false
-        surface.addSubview(root)
+        surface.addSubview(searchBar)
+        surface.addSubview(topSep)
+        surface.addSubview(splitBody)
+        surface.addSubview(bottomSep)
+        surface.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            root.topAnchor.constraint(equalTo: surface.topAnchor),
-            root.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
-            root.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
-            root.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-            searchBar.widthAnchor.constraint(equalTo: root.widthAnchor),
-            topSep.widthAnchor.constraint(equalTo: root.widthAnchor),
-            splitBody.widthAnchor.constraint(equalTo: root.widthAnchor),
-            splitBody.heightAnchor.constraint(equalToConstant: 368),
-            bottomSep.widthAnchor.constraint(equalTo: root.widthAnchor),
-            footer.widthAnchor.constraint(equalTo: root.widthAnchor),
+            searchBar.topAnchor.constraint(equalTo: surface.topAnchor),
+            searchBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            searchBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+
+            topSep.topAnchor.constraint(equalTo: searchBar.bottomAnchor),
+            topSep.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            topSep.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+
+            footer.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+
+            bottomSep.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            bottomSep.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            bottomSep.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+
+            splitBody.topAnchor.constraint(equalTo: topSep.bottomAnchor),
+            splitBody.bottomAnchor.constraint(equalTo: bottomSep.topAnchor),
+            splitBody.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            splitBody.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
         ])
     }
 
@@ -330,15 +341,21 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         return box
     }
 
-    /// 屏幕居中偏上（Spotlight 式）：水平居中，中心略高于屏幕中心。
+    /// 屏幕居中偏上（Spotlight 式）：按屏幕可见区计算 840×580（小屏自动收缩），水平居中且不越界。
     private func positionPanel() {
         guard let screen = NSScreen.main else { panel.center(); return }
         let visible = screen.visibleFrame
-        let size = panel.frame.size
-        let origin = NSPoint(
-            x: visible.midX - size.width / 2,
-            y: visible.midY - size.height / 2 + visible.height * 0.08)
-        panel.setFrameOrigin(origin)
+        let target = HistoryPanelLogic.panelSize(
+            visibleWidth: Double(visible.width),
+            visibleHeight: Double(visible.height))
+        let size = NSSize(width: target.width, height: target.height)
+        panel.minSize = size
+        panel.maxSize = size
+        let idealX = visible.midX - size.width / 2
+        let idealY = visible.midY - size.height / 2 + visible.height * 0.06
+        let clampedX = min(max(idealX, visible.minX + 12), visible.maxX - size.width - 12)
+        let clampedY = min(max(idealY, visible.minY + 12), visible.maxY - size.height - 12)
+        panel.setFrame(NSRect(origin: NSPoint(x: clampedX, y: clampedY), size: size), display: false)
     }
 
     // MARK: - 键盘流（窗口级统一拦截，永不因焦点切换失灵）
@@ -464,7 +481,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         }
         let scale = panel.screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let maxPixel = HistoryPanelLogic.previewPixelLimit(
-            displayMaxSide: 320, backingScale: Double(scale))
+            displayMaxSide: 520, backingScale: Double(scale))
         guard let url = service.imageURL(for: item),
               let image = HistoryImageDecoder.makePreviewImage(
                   at: url, maxPixelSize: maxPixel, backingScale: scale)
@@ -506,24 +523,31 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         onSettingsChange(settings)
     }
 
-    @objc private func clearClicked() {
+    @objc func clearClicked() {
+        guard !isPresentingAlert else { return }
         isPresentingAlert = true
-        defer { isPresentingAlert = false }
-        let alert = NSAlert()
-        alert.messageText = "清空全部剪切板历史？"
-        alert.informativeText = "所有文字与图片记录将被删除，此操作不可撤销。"
-        alert.addButton(withTitle: "清空")
-        alert.addButton(withTitle: "取消")
-        alert.buttons.first?.hasDestructiveAction = true
-        guard alert.runModal() == .alertFirstButtonReturn else {
-            panel.makeKeyAndOrderFront(nil)
-            return
-        }
-        service.clearAll()
-        thumbnailCache.removeAllObjects()
-        previewCache.removeAllObjects()
-        reload(query: searchField.stringValue)
-        panel.makeKeyAndOrderFront(nil)
+        ClipinDialogPanel.present(
+            tag: "history.clear",
+            width: 360,
+            tone: .danger,
+            symbolName: "trash",
+            title: "清空全部剪切板历史？",
+            message: "所有文字与图片记录将被永久删除，此操作不可撤销。",
+            actions: [
+                .init(title: "取消", style: .secondary),
+                .init(title: "清空历史", style: .danger) { [weak self] in
+                    guard let self else { return }
+                    self.service.clearAll()
+                    self.thumbnailCache.removeAllObjects()
+                    self.previewCache.removeAllObjects()
+                    self.reload(query: self.searchField.stringValue)
+                },
+            ],
+            onDismiss: { [weak self] in
+                guard let self, !self.didNotifyClose else { return }
+                self.isPresentingAlert = false
+                self.panel.makeKeyAndOrderFront(nil)
+            })
     }
 
     @objc private func settingsClicked() {

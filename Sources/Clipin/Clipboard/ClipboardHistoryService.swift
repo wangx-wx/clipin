@@ -45,7 +45,7 @@ final class ClipboardHistoryService {
 
     // MARK: - 记录
 
-    private func record(_ content: ClipboardContent, sourceAppName: String?) {
+    func record(_ content: ClipboardContent, sourceAppName: String?) {
         let result: ClipboardHistory.RecordResult?
         switch content {
         case .text(let text):

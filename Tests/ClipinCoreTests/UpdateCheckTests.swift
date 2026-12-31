@@ -70,4 +70,19 @@ struct UpdateCheckTests {
         #expect(!UpdateChecker.verify(data: Data("tampered".utf8), expectedSHA256Text: fileText))
         #expect(UpdateChecker.parseSHA256Hex(from: "not-a-hash") == nil)
     }
+
+    @Test("API 限流时从网页重定向 URL 构造最新 Release 与 DMG/SHA256 下载链接")
+    func buildsFallbackReleaseFromRedirectURL() {
+        let redirect = URL(string: "https://github.com/wangx-wx/clipin/releases/tag/v1.0.1")!
+        let info = UpdateChecker.fallbackRelease(fromRedirectURL: redirect, arch: "arm64")
+        #expect(info?.tagName == "v1.0.1")
+        #expect(info?.htmlURL == redirect)
+        #expect(info?.dmgDownloadURL?.absoluteString
+            == "https://github.com/wangx-wx/clipin/releases/download/v1.0.1/Clipin-1.0.1-arm64.dmg")
+        #expect(info?.sha256DownloadURL?.absoluteString
+            == "https://github.com/wangx-wx/clipin/releases/download/v1.0.1/Clipin-1.0.1-arm64.dmg.sha256")
+
+        let invalid = URL(string: "https://github.com/wangx-wx/clipin/releases")!
+        #expect(UpdateChecker.fallbackRelease(fromRedirectURL: invalid, arch: "arm64") == nil)
+    }
 }

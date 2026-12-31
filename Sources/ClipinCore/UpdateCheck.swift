@@ -146,4 +146,33 @@ public enum UpdateChecker {
         guard let expected = parseSHA256Hex(from: expectedSHA256Text) else { return false }
         return ContentHash.sha256Hex(data) == expected
     }
+
+    /// 当 GitHub API 触发未认证限流（403）时，从 `.../releases/latest` 重定向后的
+    /// `.../releases/tag/<tag>` URL 提取版本号，并构造标准 DMG 与 SHA256 下载资产。
+    public static func fallbackRelease(
+        fromRedirectURL url: URL,
+        arch: String = "arm64"
+    ) -> GitHubReleaseInfo? {
+        let components = url.pathComponents
+        guard let tagIndex = components.firstIndex(of: "tag"),
+              tagIndex + 1 < components.count
+        else { return nil }
+        let tagName = components[tagIndex + 1]
+        guard let semver = SemanticVersion(parsing: tagName) else { return nil }
+        let basePrefix = components.prefix(tagIndex).joined(separator: "/")
+            .replacingOccurrences(of: "//", with: "/")
+        let scheme = url.scheme ?? "https"
+        let host = url.host ?? "github.com"
+        let version = semver.displayString
+        let dmgName = "Clipin-\(version)-\(arch).dmg"
+        let shaName = "\(dmgName).sha256"
+        var assets: [GitHubReleaseAsset] = []
+        if let dmgURL = URL(string: "\(scheme)://\(host)\(basePrefix)/download/\(tagName)/\(dmgName)") {
+            assets.append(GitHubReleaseAsset(name: dmgName, downloadURL: dmgURL))
+        }
+        if let shaURL = URL(string: "\(scheme)://\(host)\(basePrefix)/download/\(tagName)/\(shaName)") {
+            assets.append(GitHubReleaseAsset(name: shaName, downloadURL: shaURL))
+        }
+        return GitHubReleaseInfo(tagName: tagName, htmlURL: url, body: "", assets: assets)
+    }
 }
