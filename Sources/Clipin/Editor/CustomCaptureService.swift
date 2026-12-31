@@ -1,5 +1,4 @@
 import AppKit
-import UniformTypeIdentifiers
 import ClipinCore
 
 /// 自定义截图：框选松开进入编辑器（冻结帧底图），
@@ -95,8 +94,9 @@ final class CustomCaptureService {
                     self?.onPin(data, selection)
                     self?.autoSaveOnce(data)
                 },
-                onSaveRequest: { [weak self] data, completion in
-                    self?.presentSavePanel(data: data, completion: completion)
+                onSave: { [weak self] data in
+                    self?.editor = nil
+                    self?.presentSavePanel(data: data)
                 },
                 onCancel: { [weak self] in
                     self?.editor = nil
@@ -114,28 +114,10 @@ final class CustomCaptureService {
         }
     }
 
-    /// 手动保存：系统保存面板自选目录；取消则留在编辑器。
-    private func presentSavePanel(data: Data, completion: @escaping (Bool) -> Void) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = AutoSaveFilename.fileName(for: Date())
-        panel.level = NSWindow.Level(
-            rawValue: NSWindow.Level.screenSaver.rawValue + 2)
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else {
-            completion(false)
-            return
-        }
-        do {
-            try data.write(to: url)
-            completion(true)
-            editor = nil
+    /// 手动保存：编辑器已关闭释放，再以正常层级弹出系统保存面板；取消直接结束本次截图。
+    private func presentSavePanel(data: Data) {
+        if PNGExport.presentSavePanel(pngData: data, source: "capture") {
             autoSaveOnce(data)
-        } catch {
-            PNGExport.presentAlert(
-                title: "保存失败",
-                message: "未能写入所选位置，请换个目录重试。")
-            completion(false)
         }
     }
 

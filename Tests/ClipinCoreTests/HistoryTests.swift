@@ -158,4 +158,23 @@ struct HistoryTests {
         #expect(HistoryPanelLogic.previewMeta(for: img, relativeTime: "刚刚") == "图片 · 1920×1080 · 刚刚")
         #expect(HistoryPanelLogic.previewMeta(for: txt, relativeTime: "3 分钟前") == "文字 · 12 字符 · 3 分钟前")
     }
+
+    @Test("超长文本预览截断保护：短文本原样返回，超长截断并附提示")
+    func previewTextTruncation() {
+        #expect(HistoryPanelLogic.previewText(for: "短文本", maxLength: 10) == "短文本")
+        let exact = String(repeating: "a", count: 10)
+        #expect(HistoryPanelLogic.previewText(for: exact, maxLength: 10) == exact)
+        let long = String(repeating: "b", count: 25)
+        let truncated = HistoryPanelLogic.previewText(for: long, maxLength: 10)
+        #expect(truncated.hasPrefix(String(repeating: "b", count: 10)))
+        #expect(truncated.contains("仅预览前 10 字"))
+    }
+
+    @Test("预览解码像素上限按屏幕倍率计算并钳制合理范围")
+    func previewPixelLimitByScale() {
+        #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 320, backingScale: 1) == 320)
+        #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 320, backingScale: 2) == 640)
+        #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 10, backingScale: 1) == 128)
+        #expect(HistoryPanelLogic.previewPixelLimit(displayMaxSide: 2000, backingScale: 3) == 1024)
+    }
 }

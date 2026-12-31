@@ -135,4 +135,19 @@ public enum HistoryPanelLogic {
             return "文字 · \(count) 字符 · \(relativeTime)"
         }
     }
+
+    /// 预览区超长文本截断保护：避免 TextKit 一次排版数十万字拉高内存与卡顿，
+    /// 复制/粘贴仍使用完整原文本。
+    public static func previewText(for text: String, maxLength: Int = 8_000) -> String {
+        guard maxLength > 0, text.count > maxLength else { return text }
+        let prefix = text.prefix(maxLength)
+        return "\(prefix)\n\n…（内容较长，仅预览前 \(maxLength) 字，复制或粘贴仍为完整内容）"
+    }
+
+    /// 按显示区最长边与屏幕倍率计算预览解码像素上限，并钳制在 [128, 1024] 避免内存浪涌。
+    public static func previewPixelLimit(displayMaxSide: Int, backingScale: Double) -> Int {
+        let scale = max(1.0, backingScale)
+        let raw = Int((Double(max(1, displayMaxSide)) * scale).rounded())
+        return min(max(raw, 128), 1024)
+    }
 }

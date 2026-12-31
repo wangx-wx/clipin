@@ -91,6 +91,13 @@ final class ClipboardHistoryService {
         return storage.imageData(hash: hash)
     }
 
+    /// 历史图片原图磁盘路径（用于 ImageIO 流式降采样预览，避免把整张原图读入内存）。
+    func imageURL(for item: HistoryItem) -> URL? {
+        guard let hash = item.imageHash else { return nil }
+        let url = storage.imageURL(hash: hash)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     func thumbnailURL(for item: HistoryItem) -> URL? {
         guard let hash = item.imageHash else { return nil }
         return storage.thumbnailURL(hash: hash)
@@ -123,21 +130,23 @@ final class ClipboardHistoryService {
 
     /// 生成最长边 72px 的 PNG 缩略图（列表 36pt @2x），原图不进内存常驻。
     private static func makeThumbnailPNG(from data: Data) -> Data? {
-        guard let rep = NSBitmapImageRep(data: data) else { return nil }
-        let maxSide = 72
-        let scale = min(1.0, Double(maxSide) / Double(max(rep.pixelsWide, rep.pixelsHigh)))
-        let width = max(1, Int(Double(rep.pixelsWide) * scale))
-        let height = max(1, Int(Double(rep.pixelsHigh) * scale))
-        guard let thumb = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-            let context = NSGraphicsContext(bitmapImageRep: thumb)
-        else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        rep.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
-        NSGraphicsContext.restoreGraphicsState()
-        return thumb.representation(using: .png, properties: [:])
+        autoreleasepool {
+            guard let rep = NSBitmapImageRep(data: data) else { return nil }
+            let maxSide = 72
+            let scale = min(1.0, Double(maxSide) / Double(max(rep.pixelsWide, rep.pixelsHigh)))
+            let width = max(1, Int(Double(rep.pixelsWide) * scale))
+            let height = max(1, Int(Double(rep.pixelsHigh) * scale))
+            guard let thumb = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                let context = NSGraphicsContext(bitmapImageRep: thumb)
+            else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            rep.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+            NSGraphicsContext.restoreGraphicsState()
+            return thumb.representation(using: .png, properties: [:])
+        }
     }
 }

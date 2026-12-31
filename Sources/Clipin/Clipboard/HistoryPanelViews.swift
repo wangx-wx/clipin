@@ -31,12 +31,15 @@ final class HistoryPanelSurfaceView: NSView {
 }
 
 /// 方案 B 左侧紧凑列表行：品牌蓝柔和底 + 左侧 3pt 品牌蓝圆角竖条指示。
+/// 配合 tableView.selectionHighlightStyle = .none，在 drawBackground 中自绘选中态，
+/// 既避免系统默认蓝条闪现，又确保选中态稳定绘制。
 final class HistoryRowView: NSTableRowView {
     override var isSelected: Bool {
         didSet { needsDisplay = true }
     }
 
-    override func drawSelection(in dirtyRect: NSRect) {
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
         guard isSelected else { return }
         let rect = bounds.insetBy(dx: 6, dy: 2)
         Theme.accent.withAlphaComponent(0.14).setFill()
@@ -194,7 +197,7 @@ final class HistoryPreviewPaneView: NSView {
     }
 
     func show(item: HistoryItem?, previewImage: NSImage?, autoPaste: Bool) {
-        primaryButton.title = autoPaste ? "粘贴 ↵" : "复制 ↵"
+        updatePrimaryButtonTitle(autoPaste ? "粘贴 ↵" : "复制 ↵")
         guard let item else {
             imageView.image = nil
             imageView.isHidden = true
@@ -227,9 +230,21 @@ final class HistoryPreviewPaneView: NSView {
             imageView.image = nil
             imageView.isHidden = true
             textScrollView.isHidden = false
-            textView.string = item.text ?? ""
+            textView.string = HistoryPanelLogic.previewText(for: item.text ?? "")
             textView.scrollToBeginningOfDocument(nil)
         }
+    }
+
+    private func updatePrimaryButtonTitle(_ title: String) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        primaryButton.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
+                .foregroundColor: NSColor.white,
+                .paragraphStyle: paragraph,
+            ])
     }
 
     func clearPreview() {
@@ -243,10 +258,17 @@ final class HistoryPreviewPaneView: NSView {
         previewCard.layer?.borderWidth = 0.5
         previewCard.layer?.masksToBounds = true
         previewCard.translatesAutoresizingMaskIntoConstraints = false
+        previewCard.setContentHuggingPriority(.defaultLow, for: .vertical)
+        previewCard.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
         imageView.imageScaling = .scaleProportionallyDown
         imageView.imageAlignment = .alignCenter
         imageView.translatesAutoresizingMaskIntoConstraints = false
+        // 降低图像固有尺寸优先级，彻底避免大图预览把 620×450 面板撑大变形。
+        imageView.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        imageView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
         textView.isEditable = false
         textView.isSelectable = true
@@ -262,6 +284,7 @@ final class HistoryPreviewPaneView: NSView {
         textScrollView.documentView = textView
         textScrollView.hasVerticalScroller = true
         textScrollView.autohidesScrollers = true
+        textScrollView.scrollerStyle = .overlay
         textScrollView.drawsBackground = false
         textScrollView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -277,63 +300,94 @@ final class HistoryPreviewPaneView: NSView {
         metaLabel.font = .systemFont(ofSize: 11.5)
         metaLabel.textColor = .secondaryLabelColor
         metaLabel.lineBreakMode = .byTruncatingTail
+        metaLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        metaLabel.translatesAutoresizingMaskIntoConstraints = false
         sourceLabel.font = .systemFont(ofSize: 11.5)
         sourceLabel.textColor = .tertiaryLabelColor
         sourceLabel.alignment = .right
         sourceLabel.lineBreakMode = .byTruncatingTail
+        sourceLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        sourceLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let metaRow = NSStackView(views: [metaLabel, sourceLabel])
-        metaRow.orientation = .horizontal
-        metaRow.distribution = .fill
-        metaRow.spacing = 8
+        let metaRow = NSView()
+        metaRow.translatesAutoresizingMaskIntoConstraints = false
+        metaRow.addSubview(metaLabel)
+        metaRow.addSubview(sourceLabel)
 
         primaryButton.bezelStyle = .rounded
         primaryButton.keyEquivalent = ""
-        primaryButton.contentTintColor = .white
         primaryButton.wantsLayer = true
         primaryButton.layer?.backgroundColor = Theme.accent.cgColor
         primaryButton.layer?.cornerRadius = 8
         primaryButton.isBordered = false
-        primaryButton.font = .systemFont(ofSize: 12.5, weight: .semibold)
         primaryButton.target = self
         primaryButton.action = #selector(primaryClicked)
-        primaryButton.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        primaryButton.translatesAutoresizingMaskIntoConstraints = false
+        updatePrimaryButtonTitle("复制 ↵")
 
         pinButton.bezelStyle = .rounded
         pinButton.font = .systemFont(ofSize: 12.5, weight: .medium)
         pinButton.target = self
         pinButton.action = #selector(pinClicked)
-        pinButton.widthAnchor.constraint(equalToConstant: 76).isActive = true
-        pinButton.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        pinButton.translatesAutoresizingMaskIntoConstraints = false
 
         deleteButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "删除")
         deleteButton.bezelStyle = .rounded
         deleteButton.toolTip = "删除 (⌘⌫)"
         deleteButton.target = self
         deleteButton.action = #selector(deleteClicked)
-        deleteButton.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        deleteButton.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        deleteButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let actionRow = NSStackView(views: [primaryButton, pinButton, deleteButton])
-        actionRow.orientation = .horizontal
-        actionRow.spacing = 8
+        let actionRow = NSView()
+        actionRow.translatesAutoresizingMaskIntoConstraints = false
+        actionRow.addSubview(primaryButton)
+        actionRow.addSubview(pinButton)
+        actionRow.addSubview(deleteButton)
 
-        let stack = NSStackView(views: [previewCard, metaRow, actionRow])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        addSubview(previewCard)
+        addSubview(metaRow)
+        addSubview(actionRow)
 
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            previewCard.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            metaRow.widthAnchor.constraint(equalTo: previewCard.widthAnchor),
-            actionRow.widthAnchor.constraint(equalTo: previewCard.widthAnchor),
+            // 底部操作栏：主按钮自动撑满左侧，贴图与删除按钮居右固定宽度。
+            actionRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            actionRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            actionRow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            actionRow.heightAnchor.constraint(equalToConstant: 30),
+
+            deleteButton.trailingAnchor.constraint(equalTo: actionRow.trailingAnchor),
+            deleteButton.topAnchor.constraint(equalTo: actionRow.topAnchor),
+            deleteButton.bottomAnchor.constraint(equalTo: actionRow.bottomAnchor),
+            deleteButton.widthAnchor.constraint(equalToConstant: 34),
+
+            pinButton.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -8),
+            pinButton.topAnchor.constraint(equalTo: actionRow.topAnchor),
+            pinButton.bottomAnchor.constraint(equalTo: actionRow.bottomAnchor),
+            pinButton.widthAnchor.constraint(equalToConstant: 76),
+
+            primaryButton.leadingAnchor.constraint(equalTo: actionRow.leadingAnchor),
+            primaryButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -8),
+            primaryButton.topAnchor.constraint(equalTo: actionRow.topAnchor),
+            primaryButton.bottomAnchor.constraint(equalTo: actionRow.bottomAnchor),
+
+            // 元数据行：紧贴操作栏上方。
+            metaRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            metaRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            metaRow.bottomAnchor.constraint(equalTo: actionRow.topAnchor, constant: -10),
+            metaRow.heightAnchor.constraint(equalToConstant: 16),
+
+            metaLabel.leadingAnchor.constraint(equalTo: metaRow.leadingAnchor),
+            metaLabel.centerYAnchor.constraint(equalTo: metaRow.centerYAnchor),
+            sourceLabel.trailingAnchor.constraint(equalTo: metaRow.trailingAnchor),
+            sourceLabel.centerYAnchor.constraint(equalTo: metaRow.centerYAnchor),
+            sourceLabel.leadingAnchor.constraint(greaterThanOrEqualTo: metaLabel.trailingAnchor, constant: 8),
+
+            // 预览主卡片：稳定撑满顶部至元数据行之间的全部区域，绝不塌陷或撑爆。
+            previewCard.topAnchor.constraint(equalTo: topAnchor, constant: 14),
+            previewCard.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            previewCard.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            previewCard.bottomAnchor.constraint(equalTo: metaRow.topAnchor, constant: -10),
+
             imageView.topAnchor.constraint(equalTo: previewCard.topAnchor, constant: 10),
             imageView.bottomAnchor.constraint(equalTo: previewCard.bottomAnchor, constant: -10),
             imageView.leadingAnchor.constraint(equalTo: previewCard.leadingAnchor, constant: 10),
@@ -352,21 +406,31 @@ final class HistoryPreviewPaneView: NSView {
     @objc private func deleteClicked() { onDelete?() }
 }
 
-/// 降采样解码预览图：限制最长边 640px，避免把 4K 原图全尺寸解入内存拉高面板峰值。
+/// 降采样解码预览图：直接从磁盘 URL 流式降采样，不把原图 PNG 读入内存，
+/// 并按屏幕倍率计算逻辑点尺寸，避免 4K 原图拉高面板峰值或撑爆布局。
 enum HistoryImageDecoder {
-    static func makePreviewImage(from data: Data, maxPixelSize: Int = 640) -> NSImage? {
-        let cfData = data as CFData
-        guard let source = CGImageSourceCreateWithData(cfData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
+    static func makePreviewImage(
+        at url: URL,
+        maxPixelSize: Int,
+        backingScale: CGFloat
+    ) -> NSImage? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                kCGImageSourceShouldCacheImmediately: false,
+            ]
+            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return nil
+            }
+            let scale = max(1, backingScale)
+            let logicalSize = NSSize(
+                width: CGFloat(cgImage.width) / scale,
+                height: CGFloat(cgImage.height) / scale)
+            return NSImage(cgImage: cgImage, size: logicalSize)
         }
-        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
 }
 

@@ -24,7 +24,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
     var preferences: EditorPreferences
     private let onCopy: (Data, CGRect) -> Void
     private let onPin: (Data, CGRect) -> Void
-    private let onSaveRequest: (Data, @escaping (Bool) -> Void) -> Void
+    private let onSave: (Data) -> Void
     private let onCancel: () -> Void
     private let onPreferencesChange: (EditorPreferences) -> Void
 
@@ -57,7 +57,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         preferences: EditorPreferences,
         onCopy: @escaping (Data, CGRect) -> Void,
         onPin: @escaping (Data, CGRect) -> Void,
-        onSaveRequest: @escaping (Data, @escaping (Bool) -> Void) -> Void,
+        onSave: @escaping (Data) -> Void,
         onCancel: @escaping () -> Void,
         onPreferencesChange: @escaping (EditorPreferences) -> Void,
         baseFrame: CGRect? = nil,
@@ -74,7 +74,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         self.preferences = preferences
         self.onCopy = onCopy
         self.onPin = onPin
-        self.onSaveRequest = onSaveRequest
+        self.onSave = onSave
         self.onCancel = onCancel
         self.onPreferencesChange = onPreferencesChange
         self.reusedWindow = reusedWindow
@@ -561,12 +561,9 @@ final class EditorController: NSObject, NSTextFieldDelegate {
 
     private func finishSave() {
         if textField != nil { commitTextEditing() }
-        guard let data = exportPNG() else { return }
-        onSaveRequest(data) { [weak self] saved in
-            if saved {
-                self?.close()
-            }
-        }
+        // 先关闭编辑器释放全屏 screenSaver 窗口与冻结帧，避免遮挡 NSSavePanel 并压低导出峰值。
+        guard let data = closeAndExportPNG() else { return }
+        onSave(data)
     }
 
     /// 先关闭编辑器窗口与工具栏释放图形表面，再导出 PNG，避免编辑态与导出态峰值叠加。
@@ -622,17 +619,5 @@ final class EditorController: NSObject, NSTextFieldDelegate {
             mosaicCache[annotation.id] = image
         }
         return image
-    }
-
-    private func exportPNG() -> Data? {
-        EditorExport.renderPNG(
-            frozen: frozenCGImage,
-            screenFrame: baseFrame,
-            selection: selection,
-            scale: exportScale,
-            annotations: state.annotations,
-            mosaicImage: { [weak self] annotation in
-                self?.mosaicImage(for: annotation)
-            })
     }
 }

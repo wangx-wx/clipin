@@ -24,6 +24,7 @@ extension EditorController {
         field.textColor = state.currentColor.nsColor
         field.isBordered = true
         field.focusRingType = .none
+        field.allowsEditingTextAttributes = false
         field.backgroundColor = NSColor.white.withAlphaComponent(0.85)
         field.delegate = self
         let local = CGPoint(

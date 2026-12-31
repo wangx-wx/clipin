@@ -64,15 +64,17 @@ final class ClipboardMonitor {
     }
 
     private func readImage() -> ClipboardContent? {
-        if let png = pasteboard.data(forType: .png),
-           let rep = NSBitmapImageRep(data: png) {
-            return .image(data: png, pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
+        autoreleasepool {
+            if let png = pasteboard.data(forType: .png),
+               let rep = NSBitmapImageRep(data: png) {
+                return .image(data: png, pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
+            }
+            if let tiff = pasteboard.data(forType: .tiff),
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                return .image(data: png, pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
+            }
+            return nil
         }
-        if let tiff = pasteboard.data(forType: .tiff),
-           let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
-            return .image(data: png, pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
-        }
-        return nil
     }
 }

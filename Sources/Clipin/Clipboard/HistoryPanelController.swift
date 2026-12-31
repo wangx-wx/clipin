@@ -22,7 +22,7 @@ final class HistoryPanel: NSPanel {
 /// 顶部通栏搜索 + 左列表右实时预览 + 底部键盘提示栏；按需创建、关闭彻底释放。
 @MainActor
 final class HistoryPanelController: NSObject, NSWindowDelegate,
-    NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
 
     private let service: ClipboardHistoryService
     private var settings: Settings
@@ -33,7 +33,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     private let onClose: () -> Void
 
     private var panel: HistoryPanel!
-    private var searchField: NSTextField!
+    private var searchField: NSSearchField!
     private var countBadge: NSTextField!
     private var tableView: NSTableView!
     private var previewPane: HistoryPreviewPaneView!
@@ -44,6 +44,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     private var searchWorkItem: DispatchWorkItem?
     private let thumbnailCache = NSCache<NSString, NSImage>()
     private let previewCache = NSCache<NSString, NSImage>()
+    private var isPresentingAlert = false
     private var didNotifyClose = false
 
     init(
@@ -63,12 +64,13 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         self.openSettings = openSettings
         self.onClose = onClose
         super.init()
-        thumbnailCache.countLimit = 80
-        previewCache.countLimit = 8
+        thumbnailCache.countLimit = 24
+        previewCache.countLimit = 3
         buildPanel()
     }
 
     func show() {
+        let start = CFAbsoluteTimeGetCurrent()
         searchField.stringValue = ""
         reload(query: "")
         positionPanel()
@@ -76,14 +78,25 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
         selectRow(0)
+        ClipinLog.info(
+            "history",
+            "panel shown in \(ClipinLog.elapsedMs(since: start))ms (items=\(displayedItems.count))")
     }
 
     func close() {
         searchWorkItem?.cancel()
         searchWorkItem = nil
         panel.onKeyEvent = nil
+        panel.delegate = nil
         panel.orderOut(nil)
+        tableView?.dataSource = nil
+        tableView?.delegate = nil
+        searchField?.delegate = nil
+        previewPane?.onPrimaryAction = nil
+        previewPane?.onPin = nil
+        previewPane?.onDelete = nil
         previewPane?.clearPreview()
+        displayedItems.removeAll()
         thumbnailCache.removeAllObjects()
         previewCache.removeAllObjects()
         panel.contentView = nil
@@ -114,6 +127,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
             self?.handleKeyEvent(event) ?? false
         }
 
+        panel.minSize = NSSize(width: 620, height: 450)
+        panel.maxSize = NSSize(width: 620, height: 450)
         let surface = HistoryPanelSurfaceView(frame: panel.contentRect(forFrameRect: panel.frame))
         panel.contentView = surface
 
@@ -137,6 +152,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
             searchBar.widthAnchor.constraint(equalTo: root.widthAnchor),
             topSep.widthAnchor.constraint(equalTo: root.widthAnchor),
             splitBody.widthAnchor.constraint(equalTo: root.widthAnchor),
+            splitBody.heightAnchor.constraint(equalToConstant: 368),
             bottomSep.widthAnchor.constraint(equalTo: root.widthAnchor),
             footer.widthAnchor.constraint(equalTo: root.widthAnchor),
         ])
@@ -152,12 +168,20 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         icon.contentTintColor = .secondaryLabelColor
         icon.translatesAutoresizingMaskIntoConstraints = false
 
-        searchField = NSTextField()
+        // 使用 NSSearchField 语义避免系统将其识别为表单输入而拉起 AutoFill (Clipin) XPC 进程。
+        searchField = NSSearchField()
         searchField.isBordered = false
         searchField.drawsBackground = false
         searchField.focusRingType = .none
         searchField.font = .systemFont(ofSize: 15)
         searchField.placeholderString = "搜索剪切板历史…"
+        searchField.sendsSearchStringImmediately = true
+        searchField.sendsWholeSearchString = false
+        searchField.allowsEditingTextAttributes = false
+        if let cell = searchField.cell as? NSSearchFieldCell {
+            cell.searchButtonCell = nil
+            cell.cancelButtonCell = nil
+        }
         searchField.delegate = self
         searchField.setAccessibilityLabel("搜索剪切板历史")
         searchField.translatesAutoresizingMaskIntoConstraints = false
@@ -422,8 +446,12 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         if let cached = previewCache.object(forKey: key) {
             return cached
         }
-        guard let data = service.imageData(for: item),
-              let image = HistoryImageDecoder.makePreviewImage(from: data)
+        let scale = panel.screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let maxPixel = HistoryPanelLogic.previewPixelLimit(
+            displayMaxSide: 320, backingScale: Double(scale))
+        guard let url = service.imageURL(for: item),
+              let image = HistoryImageDecoder.makePreviewImage(
+                  at: url, maxPixelSize: maxPixel, backingScale: scale)
         else { return cachedThumbnail(for: item) }
         previewCache.setObject(image, forKey: key)
         return image
@@ -457,17 +485,23 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     }
 
     @objc private func clearClicked() {
+        isPresentingAlert = true
+        defer { isPresentingAlert = false }
         let alert = NSAlert()
         alert.messageText = "清空全部剪切板历史？"
         alert.informativeText = "所有文字与图片记录将被删除，此操作不可撤销。"
         alert.addButton(withTitle: "清空")
         alert.addButton(withTitle: "取消")
         alert.buttons.first?.hasDestructiveAction = true
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
         service.clearAll()
         thumbnailCache.removeAllObjects()
         previewCache.removeAllObjects()
         reload(query: searchField.stringValue)
+        panel.makeKeyAndOrderFront(nil)
     }
 
     @objc private func settingsClicked() {
@@ -478,6 +512,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
     // MARK: - NSWindowDelegate & 搜索
 
     func windowDidResignKey(_ notification: Notification) {
+        guard !isPresentingAlert else { return }
         close()
     }
 

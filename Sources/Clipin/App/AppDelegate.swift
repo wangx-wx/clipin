@@ -1,6 +1,5 @@
 import AppKit
 import ClipinCore
-import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -219,8 +218,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.pinEditor = nil
                 self?.pinManager.finishEdit(id: id, pngData: data)
             },
-            onSaveRequest: { [weak self] data, completion in
-                self?.presentPinSavePanel(data: data, completion: completion)
+            onSave: { [weak self] data in
+                self?.pinEditor = nil
+                PNGExport.presentSavePanel(pngData: data, source: "pin-edit")
+                self?.pinManager.finishEdit(id: id, pngData: nil)
             },
             onCancel: { [weak self] in
                 self?.pinEditor = nil
@@ -236,30 +237,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exportScale: CGFloat(cgImage.width) / max(frame.width, 1))
         pinEditor = editor
         editor.show()
-    }
-
-    private func presentPinSavePanel(
-        data: Data, completion: @escaping (Bool) -> Void
-    ) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = AutoSaveFilename.fileName(for: Date())
-        panel.level = NSWindow.Level(
-            rawValue: NSWindow.Level.screenSaver.rawValue + 2)
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else {
-            completion(false)
-            return
-        }
-        do {
-            try data.write(to: url)
-            completion(true)
-        } catch {
-            PNGExport.presentAlert(
-                title: "保存失败",
-                message: "未能写入所选位置，请换个目录重试。")
-            completion(false)
-        }
     }
 
     /// 设置统一入口：持久化 + 菜单/快捷键/历史服务同步。

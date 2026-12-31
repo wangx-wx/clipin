@@ -1,6 +1,5 @@
 import AppKit
 import ClipinCore
-import UniformTypeIdentifiers
 
 /// 菜单栏“贴图”子菜单动作。
 enum PinMenuAction {
@@ -20,7 +19,6 @@ final class PinManager {
     /// 右键编辑请求：贴图 id、原图 PNG、当前 frame。由 AppDelegate 打开编辑器。
     var onEditRequest: ((UUID, Data, CGRect) -> Void)?
 
-    private static let lastSaveDirectoryKey = "clipin.pin.lastSaveDirectory"
     /// 最近一次快速截图的选区与像素尺寸：随后 ⌥⌘P 贴剪切板时
     /// 若图片像素吻合，贴回原选区位置而非居中。
     private var lastCapture: (frame: CGRect, pixelWidth: Int, pixelHeight: Int)?
@@ -311,27 +309,7 @@ final class PinManager {
     /// 保存为 PNG：系统保存面板自选目录、记住上次、原图实际像素。
     func save(id: UUID) {
         guard let data = originalData[id] else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = AutoSaveFilename.fileName(for: Date())
-        if let path = UserDefaults.standard.string(
-            forKey: Self.lastSaveDirectoryKey) {
-            panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true)
-        }
-        panel.level = NSWindow.Level(
-            rawValue: NSWindow.Level.screenSaver.rawValue + 2)
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try data.write(to: url)
-            UserDefaults.standard.set(
-                url.deletingLastPathComponent().path,
-                forKey: Self.lastSaveDirectoryKey)
-        } catch {
-            PNGExport.presentAlert(
-                title: "保存失败",
-                message: "未能写入所选位置，请换个目录重试。")
-        }
+        PNGExport.presentSavePanel(pngData: data, source: "pin")
     }
 
     private func syncController(id: UUID) {
