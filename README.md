@@ -1,18 +1,75 @@
+<div align="center">
+
+<img src="Assets/AppIcon-1024.png" width="128" alt="Clipin icon">
+
 # Clipin
 
-Clipin 是 macOS 原生轻量工具，包含截图（含标注）、贴图和剪切板历史三项核心功能，目标是资源占用越低越好。Swift 6 + AppKit，单进程菜单栏应用，零第三方依赖，数据只存本机，不联网。
+**轻量、原生的 macOS 截图、贴图与剪切板历史工具**
 
-当前状态：**v1 功能完成，待 Mac 全量验收**（开发在 `feat/v1` 分支，验收确认后合入 `main`）。
+Screenshot · Pin to screen · Clipboard history — native, lightweight, local-only.
+
+[![CI](https://github.com/wangx-wx/clipin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangx-wx/clipin/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)
+![Swift](https://img.shields.io/badge/Swift-6-orange)
+
+</div>
+
+Clipin 把三件每天都要用的小事装进一个菜单栏应用：**框选截图并标注**、**把图片或文字钉在屏幕上**、**随时找回复制过的内容**。它用 Swift 6 + AppKit 原生开发，单进程、零第三方依赖，数据只存本机、不联网，目标是资源占用越低越好——空闲常驻内存预算 45 MB 以内。
 
 ## 功能
 
-- **快速截图**：框选松开即复制到剪切板；框选时显示实际像素尺寸，四边/四角可拖动调整。
-- **自定义截图**：悬停识别窗口单击选整窗、拖动自由框选，选定后原地编辑，形状（矩形/圆角矩形/聚光灯）、箭头/直线/波浪线、画笔、文字、编号、矩形马赛克（像素/模糊/纯色），共用当前颜色（常用色 + 自定义取色），标注可选中移动、Delete 删除（马赛克固定不可移），撤销/重做，紧凑工具栏贴选区自动避让，完成后复制/贴图/保存。
-- **贴图**：把剪切板图片或纯文本、编辑完成的截图或历史条目钉在屏幕上，多张独立窗口，全屏应用之上置顶；拖动、滚轮缩放、透明度、双击关闭、右键编辑标注/开关窗口阴影/保存 PNG（原图实际像素）；截图贴图贴在选区原位。退出不恢复。
-- **剪切板历史**：文字与图片，默认 50 条，去重，敏感内容（密码管理器标记）不记录，居中面板搜索与键盘流；选中默认自动粘贴到原输入框（需辅助功能授权，未授权时退回只复制并温和引导）。
-- **PNG 自动保存**：可选开关 + 目标目录，快速与自定义截图完成时各存一份，取消编辑不存，同一次编辑只存一份。
-- **设置**：四个快捷键可录制修改/清空/恢复默认（冲突提示），开机启动，权限状态查看（屏幕录制、辅助功能），历史条数、暂停记录、清空历史。
-- 外观跟随系统深浅色，固定品牌蓝蓝白基调；首次运行只引导屏幕录制权限，辅助功能按需索取。
+### 截图
+
+- **快速截图**：框选松开即复制到剪切板，框选时显示实际像素尺寸。
+- **自定义截图**：悬停自动识别窗口，单击选整个窗口（如浏览器全窗），拖动自由框选；选定后原地编辑，四边/四角可拖动调整选区。
+- **标注工具**：矩形、圆角矩形、椭圆、聚光灯、箭头、直线、波浪线、画笔、文字、编号、马赛克（像素/模糊/纯色），全部支持自定义颜色、撤销/重做；标注可选中移动、Delete 删除。
+- 完成后可复制、贴图或保存 PNG；可选自动保存到指定目录。
+- 截图与贴图像素逐像素一致，Retina 下不模糊、不缩放。
+
+### 贴图
+
+- 把剪切板图片、纯文本、编辑完成的截图或历史条目钉在屏幕上，截图贴图贴在选区原位。
+- 多张独立窗口，全屏应用之上置顶；拖动、滚轮缩放、`⌘`+滚轮调透明度、双击关闭。
+- 右键可再次编辑标注、开关窗口阴影、按原图实际像素保存 PNG。退出不恢复，不留痕迹。
+
+### 剪切板历史
+
+- 记录文字与图片（默认 50 条，可调），去重，密码管理器标记的敏感内容不记录。
+- 屏幕居中面板，支持搜索与键盘流；选中默认自动粘贴回原输入框（需辅助功能授权，未授权时退回只复制）。
+
+### 其他
+
+- 四个全局快捷键全部可录制修改、清空、恢复默认，冲突有提示。
+- 开机启动、权限状态查看（屏幕录制、辅助功能，权限按需索取）。
+- 外观跟随系统深浅色，固定品牌蓝。
+
+## 安装
+
+### 下载 DMG（推荐）
+
+到 [Releases](https://github.com/wangx-wx/clipin/releases) 下载最新 `.dmg`，打开后把 `Clipin.app` 拖入 `Applications`。
+
+> 本版本未经过 Apple 公证。首次打开如提示「已损坏」或「无法验证开发者」，在终端执行：
+>
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/Clipin.app
+> ```
+
+首次截图时按引导授予「屏幕录制」权限；剪切板自动粘贴需要「辅助功能」权限。
+
+### 从源码构建
+
+需要 macOS 14+ 与 Swift 6 工具链。工程是 Swift Package，无 Xcode 工程文件；测试用 Swift Testing，只装 Command Line Tools 即可构建与跑测试，不需要完整 Xcode。
+
+```bash
+git clone https://github.com/wangx-wx/clipin.git
+cd clipin
+bash scripts/test.sh   # 运行单元测试
+bash scripts/run.sh    # release 构建、打包 dist/Clipin.app 并启动
+```
+
+`scripts/build.sh` 只打包不启动；`scripts/setup-signing.sh` 可选，一次性创建本机自签名证书，让屏幕录制授权在重编后不失效。
 
 ## 默认快捷键
 
@@ -23,9 +80,17 @@ Clipin 是 macOS 原生轻量工具，包含截图（含标注）、贴图和剪
 | 贴出剪切板内容 | `⌥3` |
 | 剪切板历史 | `⇧⌘V` |
 
-编辑器内：`V` 选择、`R` 矩形、`O` 椭圆、`A` 箭头、`P` 画笔、`T` 文字、`N` 编号、`M` 马赛克，`Enter` 完成复制，`⌘Z`/`⇧⌘Z` 撤销/重做，`Esc` 分级退出。
+编辑器内：`V` 选择、`R` 矩形、`O` 椭圆、`A` 箭头、`P` 画笔、`T` 文字、`N` 编号、`M` 马赛克，`Enter` 完成复制，`⌘Z`/`⇧⌘Z` 撤销/重做，`Esc` 分级退出。以上都可在设置里改。
 
-## 资源预算（验收上限，实测为准）
+## 隐私
+
+- 所有数据只存本机 `~/Library/Application Support/Clipin/`，不联网、不上传、不含任何统计或追踪。
+- 剪切板历史只记纯文字与图片；被标记为敏感/临时的内容（`ConcealedType`、`TransientType` 等）不记录。
+- 截图排除 Clipin 自身窗口，贴图和工具栏不会被截进去。
+
+## 资源预算
+
+轻量是 Clipin 的核心指标，以下是验收上限（以实测为准）：
 
 | 场景 | 上限 |
 | --- | --- |
@@ -36,27 +101,22 @@ Clipin 是 macOS 原生轻量工具，包含截图（含标注）、贴图和剪
 | 安装包体积 | 5 MB |
 | 空闲 CPU | 接近 0% |
 
-实现要点：空闲只保留菜单栏入口、全局快捷键与剪切板 `changeCount` 轮询（500ms 只比整数）；编辑器/面板/设置/取色按需创建、关闭释放；标注矢量保存、导出才合成；历史图片按哈希去重存磁盘，列表只加载可见行缩略图；搜索为无索引子串扫描。
+实现要点：空闲只保留菜单栏入口、全局快捷键与剪切板 `changeCount` 轮询（500ms 只比整数）；编辑器/面板/设置按需创建、关闭释放；标注矢量保存、导出才合成；历史图片按哈希去重存磁盘，列表只加载可见行缩略图；搜索为无索引子串扫描。
 
-## v1 不做
+## 架构
 
-OCR/翻译/AI、长截图、录屏/GIF、账号与云同步、文件剪切板历史与富文本保留、自动更新/主题/插件/Windows、公证、多语言、贴图重启恢复。
+- `ClipinCore`：纯 Foundation/CoreGraphics 逻辑层（设置、快捷键与录制校验、剪切板历史模型与存储、选区与窗口识别几何、标注模型、工具栏定位、贴图状态），可独立单元测试。
+- `Clipin`：AppKit 菜单栏应用本体（截图覆盖层、标注编辑器、贴图面板、历史面板、设置窗口）。
+- 截图基于 ScreenCaptureKit，全局快捷键基于 Carbon `RegisterEventHotKey`，零第三方依赖。
 
-## 开发
+## 不做什么
 
-需要 macOS 14+ 与 Swift 6 工具链。工程为 Swift Package，无 Xcode 工程文件；测试使用 Swift 6 原生 Swift Testing，只装 Command Line Tools 即可构建与跑测试，不需要完整 Xcode。
+OCR/翻译/AI、长截图、录屏/GIF、账号与云同步、文件剪切板历史、自动更新、插件、Windows 版、贴图重启恢复。这些会把复杂度和内存拉上去，和 Clipin 的定位冲突。
 
-```bash
-bash scripts/test.sh    # 运行 ClipinCore 单元测试（swift test）
-bash scripts/setup-signing.sh  # 一次性：创建本机稳定自签名证书（授权跨重编保留）
-bash scripts/build.sh   # release 构建并打包 dist/Clipin.app（优先自签名，无证书回落 ad-hoc）
-bash scripts/run.sh     # 构建后启动
-```
+## 参与贡献
 
-说明：
+欢迎提 Issue 和 Pull Request。改动请尽量附带 `ClipinCore` 单元测试（`bash scripts/test.sh`），涉及界面的改动请说明在真机上验证过什么。新增第三方依赖前请先开 Issue 讨论——零依赖是刻意保持的。
 
-- `ClipinCore` 是纯 Foundation/CoreGraphics 逻辑层（设置、快捷键与录制校验、剪切板历史模型与存储、选区几何、标注模型与工具栏定位、贴图状态与几何），可独立单测；`Clipin` 是 AppKit 菜单栏应用本体。
-- 开发在 Linux 环境进行时无法编译 macOS 代码（AppKit/CoreGraphics/ScreenCaptureKit 仅 macOS 可用，装 Swift 也跑不了）；GitHub Actions 的 macOS runner 在推送时自动跑测试与构建，是第一道验证；运行验收与内存实测在 Mac 上执行，是第二道。各里程碑验收清单见 `dev-artifacts/`，全量清单见 `dev-artifacts/20261230-m5/acceptance.md`。
-- 规格与决策：[`specs/20261230-v1-product-spec.md`](specs/20261230-v1-product-spec.md)、[`specs/20261230-ui-design.md`](specs/20261230-ui-design.md)、[`specs/20261230-development-plan.md`](specs/20261230-development-plan.md)、[`AGENTS.md`](AGENTS.md)。
+## 许可证
 
-数据位置：`~/Library/Application Support/Clipin/`（`history.json` + 按哈希命名的图片与缩略图，目录权限 0700）；设置存 UserDefaults。
+[MIT](LICENSE)
