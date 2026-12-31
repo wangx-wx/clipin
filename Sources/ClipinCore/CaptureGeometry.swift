@@ -168,6 +168,25 @@ public enum CaptureMetrics {
         y = max(bounds.minY, min(y, bounds.maxY - labelSize.height))
         return CGRect(x: x, y: y, width: labelSize.width, height: labelSize.height)
     }
+
+    /// 编辑器显示层降采样判定：仅当底图原像素明显高于屏幕实际显示像素（>1.25 倍）时，
+    /// 返回与屏幕显示像素匹配的目标尺寸以降低 GPU 纹理占用；普通截屏返回 nil（零额外开销）。
+    public static func displayLayerPixelSize(
+        imagePixelSize: CGSize,
+        displaySize: CGSize,
+        backingScale: CGFloat
+    ) -> PixelSize? {
+        guard imagePixelSize.width > 0, imagePixelSize.height > 0,
+              displaySize.width > 0, displaySize.height > 0
+        else { return nil }
+        let scale = max(1, backingScale)
+        let targetW = max(1, Int((displaySize.width * scale).rounded()))
+        let targetH = max(1, Int((displaySize.height * scale).rounded()))
+        let ratioW = imagePixelSize.width / CGFloat(targetW)
+        let ratioH = imagePixelSize.height / CGFloat(targetH)
+        guard max(ratioW, ratioH) > 1.25 else { return nil }
+        return PixelSize(width: targetW, height: targetH)
+    }
 }
 
 /// 冻结帧选区裁剪计划：记录零拷贝裁剪像素区域及在导出画布中的精确绘制位置。

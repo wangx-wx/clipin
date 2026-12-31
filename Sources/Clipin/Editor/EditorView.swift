@@ -10,6 +10,7 @@ final class EditorView: NSView {
     let screen: NSScreen
     let frozenCGImage: CGImage
 
+    private var frozenLayer: CALayer?
     private let dimLayer = CAShapeLayer()
     private let annotationCanvas = AnnotationCanvasView(frame: .zero)
     private let selectionBoxLayer = CAShapeLayer()
@@ -81,8 +82,8 @@ final class EditorView: NSView {
         root.addSublayer(sizeBadgeBackground)
     }
 
-    /// 冻结帧放独立图层：拖选区/画标注重绘只更新轻量矢量层与选区标注层，
-    /// 不重绘整屏图（闪动、卡顿与全屏位图峰值来源）。控制器 show 时调用。
+    /// 冻结帧放独立图层：拖选区/画标注重绘只更新轻量矢量层与选区标注层；
+    /// 若原图明显超分（如 4K 贴图在 1x 屏编辑），仅显示层按屏降采样，导出仍用原图。
     func installFrozenLayer(baseFrame: CGRect) {
         let frozenLayer = CALayer()
         frozenLayer.actions = [
@@ -92,11 +93,54 @@ final class EditorView: NSView {
             "frame": NSNull(),
         ]
         frozenLayer.frame = localRect(baseFrame)
-        frozenLayer.contents = frozenCGImage
+        let displayImage = Self.makeDisplayImageIfNeeded(
+            frozenCGImage,
+            displaySize: baseFrame.size,
+            backingScale: screen.backingScaleFactor) ?? frozenCGImage
+        frozenLayer.contents = displayImage
         frozenLayer.contentsGravity = .resize
         frozenLayer.contentsScale = screen.backingScaleFactor
         frozenLayer.zPosition = -1
         layer?.addSublayer(frozenLayer)
+        self.frozenLayer = frozenLayer
+    }
+
+    /// 关闭前显式清空冻结帧图层纹理引用，加速 WindowServer / CoreAnimation 释放 GPU 表面。
+    func releaseSurface() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frozenLayer?.contents = nil
+        frozenLayer?.removeFromSuperlayer()
+        frozenLayer = nil
+        annotationCanvas.controller = nil
+        annotationCanvas.isHidden = true
+        CATransaction.commit()
+    }
+
+    private static func makeDisplayImageIfNeeded(
+        _ source: CGImage,
+        displaySize: CGSize,
+        backingScale: CGFloat
+    ) -> CGImage? {
+        guard let target = CaptureMetrics.displayLayerPixelSize(
+            imagePixelSize: CGSize(width: source.width, height: source.height),
+            displaySize: displaySize,
+            backingScale: backingScale)
+        else { return nil }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: target.width,
+            height: target.height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo)
+        else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: target.width, height: target.height))
+        return ctx.makeImage()
     }
 
     @available(*, unavailable)

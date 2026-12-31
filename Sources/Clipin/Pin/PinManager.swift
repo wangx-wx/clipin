@@ -234,6 +234,10 @@ final class PinManager {
                 onSave: { [weak self] in self?.save(id: id) }))
         controllers[id] = controller
         controller.show()
+        // 超出最大贴图数量时自动关闭最早贴图，防止多张大图无界累积内存。
+        for evictedID in collection.trimToMaxCount() {
+            close(id: evictedID)
+        }
         onChange?()
         return true
     }
@@ -262,16 +266,18 @@ final class PinManager {
         onEditRequest?(id, data, state.frame)
     }
 
-    /// 编辑结束：回贴新图（或取消时原图不变）并恢复显示。
+    /// 编辑结束：回贴新图（或取消时按原图重新解码恢复）并恢复显示。
     func finishEdit(id: UUID, pngData: Data?) {
         if let pngData, let rep = NSBitmapImageRep(data: pngData) {
             originalData[id] = pngData
             collection.updatePixels(
                 width: rep.pixelsWide, height: rep.pixelsHigh, id: id)
             controllers[id]?.replaceImage(pngData: pngData)
+            controllers[id]?.endEditing(restoringPNGData: nil)
             onChange?()
+        } else {
+            controllers[id]?.endEditing(restoringPNGData: originalData[id])
         }
-        controllers[id]?.setEditing(false)
     }
 
     func close(id: UUID) {

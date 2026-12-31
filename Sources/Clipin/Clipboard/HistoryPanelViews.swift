@@ -168,7 +168,7 @@ final class HistoryPreviewPaneView: NSView {
     private let emptyHint = NSTextField(labelWithString: "选择左侧条目查看预览")
     private let metaLabel = NSTextField(labelWithString: "")
     private let sourceLabel = NSTextField(labelWithString: "")
-    private let primaryButton = NSButton(title: "复制 ↵", target: nil, action: nil)
+    private let primaryButton = HistoryPrimaryActionButton()
     private let pinButton = NSButton(title: "贴图", target: nil, action: nil)
     private let deleteButton = NSButton()
 
@@ -197,7 +197,7 @@ final class HistoryPreviewPaneView: NSView {
     }
 
     func show(item: HistoryItem?, previewImage: NSImage?, autoPaste: Bool) {
-        updatePrimaryButtonTitle(autoPaste ? "粘贴 ↵" : "复制 ↵")
+        primaryButton.setTitle(autoPaste ? "粘贴" : "复制")
         guard let item else {
             imageView.image = nil
             imageView.isHidden = true
@@ -233,18 +233,6 @@ final class HistoryPreviewPaneView: NSView {
             textView.string = HistoryPanelLogic.previewText(for: item.text ?? "")
             textView.scrollToBeginningOfDocument(nil)
         }
-    }
-
-    private func updatePrimaryButtonTitle(_ title: String) {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        primaryButton.attributedTitle = NSAttributedString(
-            string: title,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
-                .foregroundColor: NSColor.white,
-                .paragraphStyle: paragraph,
-            ])
     }
 
     func clearPreview() {
@@ -314,16 +302,9 @@ final class HistoryPreviewPaneView: NSView {
         metaRow.addSubview(metaLabel)
         metaRow.addSubview(sourceLabel)
 
-        primaryButton.bezelStyle = .rounded
-        primaryButton.keyEquivalent = ""
-        primaryButton.wantsLayer = true
-        primaryButton.layer?.backgroundColor = Theme.accent.cgColor
-        primaryButton.layer?.cornerRadius = 8
-        primaryButton.isBordered = false
-        primaryButton.target = self
-        primaryButton.action = #selector(primaryClicked)
+        primaryButton.onClick = { [weak self] in self?.primaryClicked() }
         primaryButton.translatesAutoresizingMaskIntoConstraints = false
-        updatePrimaryButtonTitle("复制 ↵")
+        primaryButton.setTitle("复制")
 
         pinButton.bezelStyle = .rounded
         pinButton.font = .systemFont(ofSize: 12.5, weight: .medium)
@@ -349,7 +330,7 @@ final class HistoryPreviewPaneView: NSView {
         addSubview(actionRow)
 
         NSLayoutConstraint.activate([
-            // 底部操作栏：主按钮自动撑满左侧，贴图与删除按钮居右固定宽度。
+            // 底部操作栏：主按钮固定紧凑宽度（116pt），贴图与删除按钮居右，比例精致平衡。
             actionRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             actionRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             actionRow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
@@ -366,9 +347,9 @@ final class HistoryPreviewPaneView: NSView {
             pinButton.widthAnchor.constraint(equalToConstant: 76),
 
             primaryButton.leadingAnchor.constraint(equalTo: actionRow.leadingAnchor),
-            primaryButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -8),
             primaryButton.topAnchor.constraint(equalTo: actionRow.topAnchor),
             primaryButton.bottomAnchor.constraint(equalTo: actionRow.bottomAnchor),
+            primaryButton.widthAnchor.constraint(equalToConstant: 116),
 
             // 元数据行：紧贴操作栏上方。
             metaRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
@@ -404,6 +385,95 @@ final class HistoryPreviewPaneView: NSView {
     @objc private func primaryClicked() { onPrimaryAction?() }
     @objc private func pinClicked() { onPin?() }
     @objc private func deleteClicked() { onDelete?() }
+}
+
+/// 方案 1 品牌蓝主按钮：白色文字 + 半透明白底圆角键帽胶囊内嵌原生 SF Symbol `return` 矢量图标。
+@MainActor
+private final class HistoryPrimaryActionButton: NSControl {
+    var onClick: (() -> Void)?
+
+    private let titleLabel = NSTextField(labelWithString: "复制")
+    private let keycapView = NSView()
+    private let iconView = NSImageView()
+    private var isPressed = false {
+        didSet { updateBackground() }
+    }
+
+    override var isEnabled: Bool {
+        didSet {
+            alphaValue = isEnabled ? 1.0 : 0.45
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        updateBackground()
+
+        titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        titleLabel.textColor = .white
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        keycapView.wantsLayer = true
+        keycapView.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.20).cgColor
+        keycapView.layer?.cornerRadius = 4.5
+        keycapView.translatesAutoresizingMaskIntoConstraints = false
+
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
+        let returnImage = NSImage(systemSymbolName: "return", accessibilityDescription: nil)?
+            .withSymbolConfiguration(symbolConfig)
+        iconView.image = returnImage
+        iconView.contentTintColor = .white
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        keycapView.addSubview(iconView)
+
+        let stack = NSStackView(views: [titleLabel, keycapView])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 7
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            keycapView.widthAnchor.constraint(equalToConstant: 20),
+            keycapView.heightAnchor.constraint(equalToConstant: 18),
+            iconView.centerXAnchor.constraint(equalTo: keycapView.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: keycapView.centerYAnchor),
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setTitle(_ title: String) {
+        titleLabel.stringValue = title
+        setAccessibilityLabel(title)
+    }
+
+    private func updateBackground() {
+        layer?.backgroundColor = (isPressed
+            ? Theme.accent.blended(withFraction: 0.18, of: .black) ?? Theme.accent
+            : Theme.accent).cgColor
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isPressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isEnabled else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if inside {
+            onClick?()
+        }
+    }
 }
 
 /// 降采样解码预览图：直接从磁盘 URL 流式降采样，不把原图 PNG 读入内存，

@@ -18,8 +18,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pinEditor: EditorController?
     /// 打开面板前的应用，自动粘贴时切回。
     private var previousApp: NSRunningApplication?
+    private var stressTestRunner: StressTestRunner?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let stressConfig = StressTestConfig.parse(arguments: CommandLine.arguments) {
+            let auditMode = CommandLine.arguments.contains("--audit")
+            let runner = StressTestRunner(config: stressConfig, auditMode: auditMode)
+            stressTestRunner = runner
+            runner.run()
+            return
+        }
         settings = settingsStore.load()
         let screensDesc = NSScreen.screens.map {
             "\(Int($0.frame.width))x\(Int($0.frame.height))@\(Int($0.backingScaleFactor))x"
@@ -254,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let hotkeyManager else { return }
         let failures = hotkeyManager.register(bindings: settings.hotkeys)
         for (action, status) in failures {
+            ClipinLog.error("hotkey", "register failed action=\(action.rawValue) status=\(status)")
             NSLog("[Clipin] hotkey registration failed for %@: OSStatus %d",
                   action.rawValue, status)
         }

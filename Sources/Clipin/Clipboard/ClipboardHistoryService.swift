@@ -1,5 +1,7 @@
 import AppKit
 import ClipinCore
+import ImageIO
+import UniformTypeIdentifiers
 
 /// 剪切板历史服务：监听 + 历史集合 + 本地存储 + 回拷。
 /// 常驻内存只保留元数据列表，图片原图在磁盘，缩略图按需读。
@@ -128,25 +130,25 @@ final class ClipboardHistoryService {
 
     // MARK: - 缩略图
 
-    /// 生成最长边 72px 的 PNG 缩略图（列表 36pt @2x），原图不进内存常驻。
+    /// 使用 ImageIO 流式生成最长边 72px 的 PNG 缩略图，避免为生成缩略图完整解码 4K 原图。
     private static func makeThumbnailPNG(from data: Data) -> Data? {
         autoreleasepool {
-            guard let rep = NSBitmapImageRep(data: data) else { return nil }
-            let maxSide = 72
-            let scale = min(1.0, Double(maxSide) / Double(max(rep.pixelsWide, rep.pixelsHigh)))
-            let width = max(1, Int(Double(rep.pixelsWide) * scale))
-            let height = max(1, Int(Double(rep.pixelsHigh) * scale))
-            guard let thumb = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                let context = NSGraphicsContext(bitmapImageRep: thumb)
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 72,
+            ]
+            guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return nil
+            }
+            let mutableData = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(
+                mutableData, UTType.png.identifier as CFString, 1, nil)
             else { return nil }
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = context
-            rep.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
-            NSGraphicsContext.restoreGraphicsState()
-            return thumb.representation(using: .png, properties: [:])
+            CGImageDestinationAddImage(dest, cgThumb, nil)
+            guard CGImageDestinationFinalize(dest) else { return nil }
+            return mutableData as Data
         }
     }
 }

@@ -19,7 +19,6 @@ final class PinPanelController: NSObject {
 
     private(set) var state: PinState
     private let baseSize: CGSize
-    private var pngData: Data
     private let callbacks: Callbacks
     private let panel: PinPanel
     private let pinView: PinView
@@ -28,7 +27,6 @@ final class PinPanelController: NSObject {
     init(state: PinState, pngData: Data, callbacks: Callbacks) {
         self.state = state
         self.baseSize = state.frame.size
-        self.pngData = pngData
         self.callbacks = callbacks
         panel = PinPanel(contentRect: state.frame)
         pinView = PinView(frame: CGRect(origin: .zero, size: state.frame.size))
@@ -45,8 +43,11 @@ final class PinPanelController: NSObject {
 
     func closePanel() {
         percentWorkItem?.cancel()
+        percentWorkItem = nil
         panel.orderOut(nil)
         panel.contentView = nil
+        panel.close()
+        pinView.controller = nil
         pinView.setImage(nil)
     }
 
@@ -64,18 +65,27 @@ final class PinPanelController: NSObject {
         }
     }
 
-    /// 右键编辑期间暂时收起贴图（编辑器在原位显示底图），结束恢复。
+    /// 右键编辑期间暂时收起贴图并释放显示解码图，避免与编辑器冻结帧双份位图叠加。
     func setEditing(_ editing: Bool) {
         if editing {
             panel.orderOut(nil)
+            pinView.setImage(nil)
         } else {
             panel.orderFrontRegardless()
         }
     }
 
+    /// 结束编辑：若取消编辑且原图已释放，则从管理器传入的原图 PNG 恢复显示。
+    func endEditing(restoringPNGData pngData: Data?) {
+        if let pngData {
+            pinView.setImage(Self.decodeOriginal(data: pngData))
+            pinView.needsDisplay = true
+        }
+        panel.orderFrontRegardless()
+    }
+
     /// 编辑回贴：换图不换位置/尺寸/透明度/阴影。
     func replaceImage(pngData newData: Data) {
-        pngData = newData
         pinView.setImage(Self.decodeOriginal(data: newData))
         pinView.needsDisplay = true
     }

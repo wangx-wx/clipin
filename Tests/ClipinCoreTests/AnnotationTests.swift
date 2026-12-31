@@ -145,6 +145,23 @@ struct AnnotationTests {
         #expect(state.annotations.isEmpty)
     }
 
+    @Test("Undo 历史栈受 maxHistoryCount 上限约束，丢弃最旧快照防止无限增长")
+    func undoStackRespectsMaxHistoryCount() {
+        #expect(EditorState().maxHistoryCount == 50)
+        var state = EditorState(maxHistoryCount: 5)
+        for _ in 0..<12 {
+            state.add(rectAnnotation())
+        }
+        #expect(state.annotations.count == 12)
+        var undoSteps = 0
+        while state.canUndo {
+            state.undo()
+            undoSteps += 1
+        }
+        #expect(undoSteps == 5)
+        #expect(state.annotations.count == 7)
+    }
+
     @Test("命中测试：矩形边框、内部空白不命中、顶层优先")
     func hitTestingShapes() {
         var state = EditorState()

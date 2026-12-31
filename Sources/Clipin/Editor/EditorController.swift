@@ -33,7 +33,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
     private var reusedWindow: EditorWindow?
     private var toolbar: EditorToolbarPanel?
     private var lastToolbarSize: CGSize = .zero
-    private var mosaicCache: [UUID: NSImage] = [:]
+    private let mosaicCache = NSCache<NSUUID, NSImage>()
     private var closed = false
 
     private enum DragMode {
@@ -79,6 +79,8 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         self.onPreferencesChange = onPreferencesChange
         self.reusedWindow = reusedWindow
         super.init()
+        mosaicCache.countLimit = 24
+        mosaicCache.totalCostLimit = 24 * 1024 * 1024
         state.currentColor = preferences.color
         state.currentTool = .select
     }
@@ -135,14 +137,19 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         if NSColorPanel.shared.isVisible {
             NSColorPanel.shared.orderOut(nil)
         }
+        view?.releaseSurface()
         toolbar?.orderOut(nil)
+        toolbar?.contentView = nil
+        toolbar?.close()
         toolbar = nil
         window?.orderOut(nil)
         window?.contentView = nil
+        window?.close()
         window = nil
         view = nil
-        mosaicCache.removeAll()
+        mosaicCache.removeAllObjects()
         draft = nil
+        CATransaction.flush()
         Self.scheduleMemoryRelief()
     }
 
@@ -549,53 +556,95 @@ final class EditorController: NSObject, NSTextFieldDelegate {
 
     private func finishCopy() {
         if textField != nil { commitTextEditing() }
-        guard let data = closeAndExportPNG() else { return }
-        onCopy(data, selection)
+        let selection = self.selection
+        let onCopy = self.onCopy
+        closeAndExportPNGAsync { data in
+            guard let data else { return }
+            onCopy(data, selection)
+        }
     }
 
     private func finishPin() {
         if textField != nil { commitTextEditing() }
-        guard let data = closeAndExportPNG() else { return }
-        onPin(data, selection)
+        let selection = self.selection
+        let onPin = self.onPin
+        closeAndExportPNGAsync { data in
+            guard let data else { return }
+            onPin(data, selection)
+        }
     }
 
     private func finishSave() {
         if textField != nil { commitTextEditing() }
-        // 先关闭编辑器释放全屏 screenSaver 窗口与冻结帧，避免遮挡 NSSavePanel 并压低导出峰值。
-        guard let data = closeAndExportPNG() else { return }
-        onSave(data)
+        let onSave = self.onSave
+        // 先关闭编辑器释放全屏 screenSaver 窗口与冻结帧，下一拍错峰合成编码后再弹保存面板。
+        closeAndExportPNGAsync { data in
+            guard let data else { return }
+            onSave(data)
+        }
     }
 
-    /// 先关闭编辑器窗口与工具栏释放图形表面，再导出 PNG，避免编辑态与导出态峰值叠加。
-    private func closeAndExportPNG() -> Data? {
+    /// 供内置压测模式触发真实错峰关闭+导出管线（不弹系统保存框、不写用户剪切板）。
+    func completeSaveForStressTest() async -> Data? {
+        await withCheckedContinuation { continuation in
+            closeAndExportPNGAsync { data in
+                continuation.resume(returning: data)
+            }
+        }
+    }
+
+    /// 先同步关闭编辑器并 flush 释放全屏窗口与 GPU 纹理，下一拍 RunLoop 错峰合成位图，
+    /// 再将 PNG 编码移至后台线程，彻底避免全屏编辑表面与导出/编码峰值叠加。
+    private func closeAndExportPNGAsync(completion: @escaping @MainActor (Data?) -> Void) {
         let frozen = frozenCGImage
         let frame = baseFrame
         let rect = selection
         let scale = exportScale
         let annotations = state.annotations
-        var cache = mosaicCache
+        let exportCache = NSCache<NSUUID, NSImage>()
+        exportCache.countLimit = 24
+        exportCache.totalCostLimit = 24 * 1024 * 1024
+        for item in annotations where item.kind == .mosaic {
+            let key = item.id as NSUUID
+            if let existing = mosaicCache.object(forKey: key) {
+                exportCache.setObject(existing, forKey: key, cost: Self.estimatedImageCost(existing, scale: scale))
+            }
+        }
         close()
-        let data = EditorExport.renderPNG(
-            frozen: frozen,
-            screenFrame: frame,
-            selection: rect,
-            scale: scale,
-            annotations: annotations,
-            mosaicImage: { annotation in
-                if let cached = cache[annotation.id] {
-                    return cached
+        DispatchQueue.main.async {
+            let composite = EditorExport.renderCompositeImage(
+                frozen: frozen,
+                screenFrame: frame,
+                selection: rect,
+                scale: scale,
+                annotations: annotations,
+                mosaicImage: { annotation in
+                    let key = annotation.id as NSUUID
+                    if let cached = exportCache.object(forKey: key) {
+                        return cached
+                    }
+                    let image = EditorExport.makeMosaicImage(
+                        frozen: frozen, annotation: annotation,
+                        screenFrame: frame, scale: scale)
+                    if let image {
+                        exportCache.setObject(image, forKey: key, cost: Self.estimatedImageCost(image, scale: scale))
+                    }
+                    return image
+                })
+            exportCache.removeAllObjects()
+            guard let composite else {
+                Self.scheduleMemoryRelief()
+                completion(nil)
+                return
+            }
+            Task.detached(priority: .userInitiated) {
+                let data = EditorExport.encodePNG(composite)
+                await MainActor.run {
+                    Self.scheduleMemoryRelief()
+                    completion(data)
                 }
-                let image = EditorExport.makeMosaicImage(
-                    frozen: frozen, annotation: annotation,
-                    screenFrame: frame, scale: scale)
-                if let image {
-                    cache[annotation.id] = image
-                }
-                return image
-            })
-        cache.removeAll()
-        Self.scheduleMemoryRelief()
-        return data
+            }
+        }
     }
 
     /// 下一轮事件循环主动催促系统分配器归还已释放的空闲内存页。
@@ -605,19 +654,27 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         }
     }
 
-    /// 马赛克像素化图（按标注缓存；马赛克不可移动、冻结帧不变）。
+    /// 马赛克像素化图（受 countLimit + totalCostLimit 约束的缓存；拖拽草稿不缓存）。
     func mosaicImage(for annotation: Annotation) -> NSImage? {
-        // 拖拽中的草稿不缓存（区域还在变），预览先灰色遮盖，松开后生成像素化图。
         if draft?.id == annotation.id { return nil }
-        if let cached = mosaicCache[annotation.id] {
+        let key = annotation.id as NSUUID
+        if let cached = mosaicCache.object(forKey: key) {
             return cached
         }
         let image = EditorExport.makeMosaicImage(
             frozen: frozenCGImage, annotation: annotation,
             screenFrame: baseFrame, scale: exportScale)
         if let image {
-            mosaicCache[annotation.id] = image
+            mosaicCache.setObject(
+                image, forKey: key,
+                cost: Self.estimatedImageCost(image, scale: exportScale))
         }
         return image
+    }
+
+    private static func estimatedImageCost(_ image: NSImage, scale: CGFloat) -> Int {
+        let w = max(1, Int((image.size.width * scale).rounded()))
+        let h = max(1, Int((image.size.height * scale).rounded()))
+        return w * h * 4
     }
 }

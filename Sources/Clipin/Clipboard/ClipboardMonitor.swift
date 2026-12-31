@@ -1,5 +1,6 @@
 import AppKit
 import ClipinCore
+import ImageIO
 
 /// 剪切板变化内容。图片统一转 PNG 数据，尺寸为实际像素。
 enum ClipboardContent {
@@ -66,8 +67,8 @@ final class ClipboardMonitor {
     private func readImage() -> ClipboardContent? {
         autoreleasepool {
             if let png = pasteboard.data(forType: .png),
-               let rep = NSBitmapImageRep(data: png) {
-                return .image(data: png, pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
+               let size = Self.pixelSize(of: png) {
+                return .image(data: png, pixelWidth: size.width, pixelHeight: size.height)
             }
             if let tiff = pasteboard.data(forType: .tiff),
                let rep = NSBitmapImageRep(data: tiff),
@@ -76,5 +77,16 @@ final class ClipboardMonitor {
             }
             return nil
         }
+    }
+
+    /// 仅解析 ImageIO 文件头属性取像素尺寸，避免复制大图时完整解码整张图片。
+    private static func pixelSize(of data: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int,
+              let height = props[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0
+        else { return nil }
+        return (width, height)
     }
 }

@@ -1,39 +1,39 @@
+import Accelerate
 import AppKit
-import CoreImage
 import ClipinCore
+import ImageIO
+import UniformTypeIdentifiers
 
 /// 导出合成：冻结帧裁剪选区 + 矢量标注按实际像素合成一次。
-/// 马赛克只处理涂抹区域的像素化，不复制整图。
+/// 改用纯 CGContext + ImageIO (CGImageDestination) 编码，消除 NSBitmapImageRep 额外拷贝。
 enum EditorExport {
-    static func renderPNG(
+    @MainActor
+    static func renderCompositeImage(
         frozen: CGImage,
         screenFrame: CGRect,
         selection: CGRect,
         scale: CGFloat,
         annotations: [Annotation],
         mosaicImage: (Annotation) -> NSImage?
-    ) -> Data? {
+    ) -> CGImage? {
         autoreleasepool {
             let pixelSize = CaptureMetrics.pixelSize(of: selection, scale: scale)
-            guard let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil,
-                pixelsWide: pixelSize.width,
-                pixelsHigh: pixelSize.height,
-                bitsPerSample: 8,
-                samplesPerPixel: 4,
-                hasAlpha: true,
-                isPlanar: false,
-                colorSpaceName: .deviceRGB,
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let cgContext = CGContext(
+                data: nil,
+                width: pixelSize.width,
+                height: pixelSize.height,
+                bitsPerComponent: 8,
                 bytesPerRow: 0,
-                bitsPerPixel: 0),
-                let context = NSGraphicsContext(bitmapImageRep: rep)
+                space: colorSpace,
+                bitmapInfo: bitmapInfo)
             else { return nil }
 
+            let nsContext = NSGraphicsContext(cgContext: cgContext, flipped: false)
             NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = context
-            let transform = NSAffineTransform()
-            transform.scale(by: scale)
-            transform.concat()
+            NSGraphicsContext.current = nsContext
+            cgContext.scaleBy(x: scale, y: scale)
 
             // 优先零拷贝裁剪选区再按 1:1 精确位置绘制，避免 4K/5K 整屏重绘峰值，
             // 同时防止亚像素取整或选区越界时被强行拉伸变形。
@@ -43,11 +43,9 @@ enum EditorExport {
                 scale: scale,
                 imagePixelSize: CGSize(width: frozen.width, height: frozen.height)),
                let cropped = frozen.cropping(to: plan.cropPixelRect) {
-                NSImage(cgImage: cropped, size: plan.drawRect.size)
-                    .draw(in: plan.drawRect)
+                cgContext.draw(cropped, in: plan.drawRect)
             } else {
-                let frozenImage = NSImage(cgImage: frozen, size: screenFrame.size)
-                frozenImage.draw(in: CGRect(
+                cgContext.draw(frozen, in: CGRect(
                     x: screenFrame.minX - selection.minX,
                     y: screenFrame.minY - selection.minY,
                     width: screenFrame.width,
@@ -58,10 +56,43 @@ enum EditorExport {
             AnnotationRenderer.drawAll(
                 annotations, offset: selection.origin,
                 canvasBounds: canvasBounds, mosaicImage: mosaicImage)
-            context.flushGraphics()
+            nsContext.flushGraphics()
             NSGraphicsContext.restoreGraphicsState()
-            return rep.representation(using: .png, properties: [:])
+            return cgContext.makeImage()
         }
+    }
+
+    /// 线程安全纯 ImageIO PNG 编码，可在后台线程执行以与主线程窗口释放错峰。
+    nonisolated static func encodePNG(_ cgImage: CGImage) -> Data? {
+        autoreleasepool {
+            let mutableData = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(
+                mutableData, UTType.png.identifier as CFString, 1, nil)
+            else { return nil }
+            CGImageDestinationAddImage(dest, cgImage, nil)
+            guard CGImageDestinationFinalize(dest) else { return nil }
+            return mutableData as Data
+        }
+    }
+
+    @MainActor
+    static func renderPNG(
+        frozen: CGImage,
+        screenFrame: CGRect,
+        selection: CGRect,
+        scale: CGFloat,
+        annotations: [Annotation],
+        mosaicImage: (Annotation) -> NSImage?
+    ) -> Data? {
+        guard let composite = renderCompositeImage(
+            frozen: frozen,
+            screenFrame: screenFrame,
+            selection: selection,
+            scale: scale,
+            annotations: annotations,
+            mosaicImage: mosaicImage)
+        else { return nil }
+        return encodePNG(composite)
     }
 
     /// 马赛克涂抹区域像素化：裁剪冻结帧对应区域，缩小再以
@@ -84,61 +115,101 @@ enum EditorExport {
         else { return nil }
 
         if annotation.mosaicStyle == .blur {
-            return autoreleasepool {
-                let input = CIImage(cgImage: cropped)
-                let clamped = input.clampedToExtent()
-                let radius = max(3, annotation.mosaicStrength * 0.9 * scale)
-                guard let blur = CIFilter(
-                    name: "CIGaussianBlur",
-                    parameters: [kCIInputImageKey: clamped, kCIInputRadiusKey: radius]
-                )?.outputImage?.cropped(to: input.extent) else {
-                    return nil
-                }
-                // 使用无缓存软件渲染，避免初始化几十 MB 常驻 Metal/CoreImage 管线缓存。
-                let ciContext = CIContext(options: [
-                    .useSoftwareRenderer: true,
-                    .cacheIntermediates: false,
-                ])
-                guard let cgBlurred = ciContext.createCGImage(blur, from: input.extent) else {
-                    return nil
-                }
-                return NSImage(cgImage: cgBlurred, size: bounds.size)
+            return Self.makeVImageBlurImage(
+                cropped: cropped,
+                radius: max(3, annotation.mosaicStrength * 0.9 * scale),
+                logicalSize: bounds.size)
+        }
+
+        return autoreleasepool {
+            let block = max(2, annotation.mosaicStrength)
+            let smallWidth = max(1, Int(bounds.width / block))
+            let smallHeight = max(1, Int(bounds.height / block))
+            guard let smallRep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: smallWidth,
+                pixelsHigh: smallHeight,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0),
+                let smallContext = NSGraphicsContext(bitmapImageRep: smallRep)
+            else { return nil }
+
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = smallContext
+            smallContext.imageInterpolation = .medium
+            NSImage(cgImage: cropped, size: bounds.size).draw(
+                in: CGRect(x: 0, y: 0, width: smallWidth, height: smallHeight))
+            smallContext.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+
+            let smallImage = NSImage(size: CGSize(width: smallWidth, height: smallHeight))
+            smallImage.addRepresentation(smallRep)
+            // 返回以 bounds 逻辑尺寸绘制的图，绘制时关插值形成马赛克块。
+            return NSImage(size: bounds.size, flipped: false) { rect in
+                NSGraphicsContext.current?.imageInterpolation = .none
+                smallImage.draw(in: rect)
+                return true
             }
         }
+    }
 
-        let block = max(2, annotation.mosaicStrength)
-        let smallWidth = max(1, Int(bounds.width / block))
-        let smallHeight = max(1, Int(bounds.height / block))
-        guard let smallRep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: smallWidth,
-            pixelsHigh: smallHeight,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0),
-            let smallContext = NSGraphicsContext(bitmapImageRep: smallRep)
-        else { return nil }
+    /// 使用 Accelerate vImage 3-pass BoxConvolve 实现高斯模糊：
+    /// 彻底绕过 CoreImage/CIContext（避免单次调用拉起 100+ MB 运行时与管线缓存），耗时 < 2ms。
+    private static func makeVImageBlurImage(
+        cropped: CGImage,
+        radius: CGFloat,
+        logicalSize: CGSize
+    ) -> NSImage? {
+        autoreleasepool {
+            let width = cropped.width
+            let height = cropped.height
+            guard width > 0, height > 0 else { return nil }
+            let bytesPerRow = width * 4
+            let byteCount = bytesPerRow * height
+            guard let srcData = malloc(byteCount),
+                  let dstData = malloc(byteCount)
+            else { return nil }
+            defer {
+                free(srcData)
+                free(dstData)
+            }
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let ctx = CGContext(
+                data: srcData, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                space: colorSpace, bitmapInfo: bitmapInfo)
+            else { return nil }
+            ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = smallContext
-        smallContext.imageInterpolation = .medium
-        NSImage(cgImage: cropped, size: bounds.size).draw(
-            in: CGRect(x: 0, y: 0, width: smallWidth, height: smallHeight))
-        smallContext.flushGraphics()
-        NSGraphicsContext.restoreGraphicsState()
+            var kernel = UInt32(max(3, Int((radius * 1.5).rounded())))
+            if kernel % 2 == 0 { kernel += 1 }
+            kernel = min(kernel, UInt32(max(3, min(width, height) * 2 - 1)))
+            if kernel % 2 == 0 { kernel -= 1 }
 
-        let smallImage = NSImage(size: CGSize(width: smallWidth, height: smallHeight))
-        smallImage.addRepresentation(smallRep)
-        // 返回以 bounds 逻辑尺寸绘制的图，绘制时关插值形成马赛克块。
-        let result = NSImage(size: bounds.size, flipped: false) { rect in
-            NSGraphicsContext.current?.imageInterpolation = .none
-            smallImage.draw(in: rect)
-            return true
+            var bufA = vImage_Buffer(
+                data: srcData, height: vImagePixelCount(height),
+                width: vImagePixelCount(width), rowBytes: bytesPerRow)
+            var bufB = vImage_Buffer(
+                data: dstData, height: vImagePixelCount(height),
+                width: vImagePixelCount(width), rowBytes: bytesPerRow)
+            let flags = vImage_Flags(kvImageEdgeExtend)
+            vImageBoxConvolve_ARGB8888(&bufA, &bufB, nil, 0, 0, kernel, kernel, nil, flags)
+            vImageBoxConvolve_ARGB8888(&bufB, &bufA, nil, 0, 0, kernel, kernel, nil, flags)
+            vImageBoxConvolve_ARGB8888(&bufA, &bufB, nil, 0, 0, kernel, kernel, nil, flags)
+
+            guard let outCtx = CGContext(
+                data: dstData, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                space: colorSpace, bitmapInfo: bitmapInfo),
+                let cgBlurred = outCtx.makeImage()
+            else { return nil }
+            return NSImage(cgImage: cgBlurred, size: logicalSize)
         }
-        return result
     }
 }

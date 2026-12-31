@@ -132,6 +132,30 @@ struct PixelSizeTests {
         #expect(frame.maxX <= 1000)
         #expect(frame.minX >= 0)
     }
+
+    @Test("显示层降采样目标像素：原图匹配屏幕像素返回 nil，超分大图返回目标像素")
+    func displayLayerPixelSizeThreshold() {
+        // 普通 1080p@1x 截屏：原图等于显示像素，不降采样。
+        #expect(CaptureMetrics.displayLayerPixelSize(
+            imagePixelSize: CGSize(width: 1920, height: 1080),
+            displaySize: CGSize(width: 1920, height: 1080),
+            backingScale: 1) == nil)
+        // 普通 Retina 2x 截屏：原图等于显示像素，不降采样。
+        #expect(CaptureMetrics.displayLayerPixelSize(
+            imagePixelSize: CGSize(width: 3024, height: 1964),
+            displaySize: CGSize(width: 1512, height: 982),
+            backingScale: 2) == nil)
+        // 1x 屏显示 4K 图：超分 2 倍，按显示像素降采样到 1920x1080。
+        #expect(CaptureMetrics.displayLayerPixelSize(
+            imagePixelSize: CGSize(width: 3840, height: 2160),
+            displaySize: CGSize(width: 1920, height: 1080),
+            backingScale: 1) == PixelSize(width: 1920, height: 1080))
+        // 2x 屏缩小贴图编辑：3840x2160 显示在 400x225@2x -> 800x450。
+        #expect(CaptureMetrics.displayLayerPixelSize(
+            imagePixelSize: CGSize(width: 3840, height: 2160),
+            displaySize: CGSize(width: 400, height: 225),
+            backingScale: 2) == PixelSize(width: 800, height: 450))
+    }
 }
 
 @Suite("CaptureCoordinateConverter")

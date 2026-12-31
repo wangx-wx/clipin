@@ -107,6 +107,8 @@ final class StatusItemController: NSObject {
             ]
         )
         NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationVersion: UpdateCheckService.currentVersion,
+            .version: "",
             .credits: credits,
         ])
     }

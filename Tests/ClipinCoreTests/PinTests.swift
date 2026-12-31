@@ -111,6 +111,20 @@ struct PinCollectionTests {
         pins.closeAll()
         #expect(pins.pin(forContentKey: "img:abc123") == nil)
     }
+
+    @Test("超出最大数量上限时淘汰最早贴图并返回被淘汰 id")
+    func evictsOldestWhenExceedingMaxCount() {
+        var pins = PinCollection(maxCount: 3)
+        #expect(PinCollection().maxCount == 20)
+        let a = pins.add(frame: frame(0), pixelWidth: 10, pixelHeight: 10)
+        let b = pins.add(frame: frame(10), pixelWidth: 10, pixelHeight: 10)
+        let c = pins.add(frame: frame(20), pixelWidth: 10, pixelHeight: 10)
+        #expect(pins.trimToMaxCount().isEmpty)
+        let d = pins.add(frame: frame(30), pixelWidth: 10, pixelHeight: 10)
+        let evicted = pins.trimToMaxCount()
+        #expect(evicted == [a.id])
+        #expect(pins.pins.map(\.id) == [b.id, c.id, d.id])
+    }
 }
 
 @Suite("PinGeometry")

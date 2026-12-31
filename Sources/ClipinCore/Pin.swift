@@ -55,12 +55,15 @@ public struct PinState: Equatable, Identifiable, Sendable {
     }
 }
 
-/// 贴图集合：多张独立管理，关闭即释放。
+/// 贴图集合：多张独立管理，关闭即释放；超过最大数量时由调用方淘汰最早贴图。
 public struct PinCollection: Equatable, Sendable {
     public private(set) var pins: [PinState] = []
+    public let maxCount: Int
     private var nextSequence = 1
 
-    public init() {}
+    public init(maxCount: Int = 20) {
+        self.maxCount = max(1, maxCount)
+    }
 
     public subscript(id: UUID) -> PinState? {
         pins.first { $0.id == id }
@@ -82,6 +85,16 @@ public struct PinCollection: Equatable, Sendable {
         nextSequence += 1
         pins.append(pin)
         return pin
+    }
+
+    /// 超出最大贴图数量时淘汰最早贴图，返回被淘汰的 id 列表供管理器释放窗口与数据。
+    @discardableResult
+    public mutating func trimToMaxCount() -> [UUID] {
+        guard pins.count > maxCount else { return [] }
+        let overflow = pins.count - maxCount
+        let evicted = pins.prefix(overflow).map(\.id)
+        pins.removeFirst(overflow)
+        return evicted
     }
 
     public mutating func close(id: UUID) {

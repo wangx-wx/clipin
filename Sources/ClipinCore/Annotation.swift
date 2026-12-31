@@ -301,7 +301,7 @@ public struct EditorPreferences: Codable, Equatable, Sendable {
     }
 }
 
-/// 编辑状态机：标注集合、选中、撤销/重做（快照栈，标注量小）。
+/// 编辑状态机：标注集合、选中、撤销/重做（有界快照栈，防止大量笔迹无限增长）。
 public struct EditorState: Equatable, Sendable {
     public private(set) var annotations: [Annotation] = []
     public var selectedID: UUID?
@@ -309,11 +309,15 @@ public struct EditorState: Equatable, Sendable {
     public var currentColor: AnnotationColor = .default
     /// 下一个编号（删除不回退，保证同一次编辑内递增）。
     public private(set) var nextNumber = 1
+    /// 撤销栈最大步数上限，避免连续绘制大量多点笔迹造成快照无限膨胀。
+    public let maxHistoryCount: Int
 
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
 
-    public init() {}
+    public init(maxHistoryCount: Int = 50) {
+        self.maxHistoryCount = max(1, maxHistoryCount)
+    }
 
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
@@ -322,6 +326,9 @@ public struct EditorState: Equatable, Sendable {
     }
 
     private mutating func pushUndo() {
+        if undoStack.count >= maxHistoryCount {
+            undoStack.removeFirst(undoStack.count - maxHistoryCount + 1)
+        }
         undoStack.append(annotations)
         redoStack.removeAll()
     }

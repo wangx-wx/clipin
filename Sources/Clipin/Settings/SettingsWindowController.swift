@@ -4,7 +4,7 @@ import ClipinCore
 /// 设置窗口：分组表单（浅灰底 + 白色卡片）。
 /// 通用（开机启动）/ 快捷键（录制）/ 截图（自动保存）/ 剪切板 / 权限状态。
 @MainActor
-final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private var settings: Settings
     private let onChange: (Settings) -> Void
     private let onClearHistory: () -> Void
@@ -15,6 +15,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var autoSaveSwitch: NSSwitch!
     private var autoSavePathLabel: NSTextField!
     private var historyLimitField: NSTextField!
+    private var historyLimitStepper: NSStepper!
     private var autoPasteSwitch: NSSwitch!
     private var pauseRecordingSwitch: NSSwitch!
     private var recorders: [AppAction: HotkeyRecorderView] = [:]
@@ -22,6 +23,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var screenRecordingStatusLabel: NSTextField!
     private var accessibilityStatusLabel: NSTextField!
     private var didClearInitialFocus = false
+    private var isHotkeySuspended = false
     /// 用户尝试打开自动粘贴并跳转系统设置授权中：切回窗口时若已授权则自动打开开关。
     private var pendingAutoPasteAuthorization = false
 
@@ -37,7 +39,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.onClearHistory = onClearHistory
         self.onRecordingChange = onRecordingChange
         self.onClose = onClose
-        let window = NSWindow(
+        let window = SettingsWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 610),
             styleMask: [.titled, .closable],
             backing: .buffered,
@@ -48,6 +50,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.center()
         super.init(window: window)
         window.delegate = self
+        window.onMouseDownOutsideInteractive = { [weak self] targetView in
+            self?.handleMouseDown(on: targetView)
+        }
         buildContent()
         refreshControls()
         window.makeFirstResponder(nil)
@@ -65,10 +70,52 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        for recorder in recorders.values {
+        commitHistoryLimitField()
+        endAllHotkeyRecordings()
+        onClose()
+    }
+
+    /// 切到其他应用时自动结束快捷键录制并恢复全局热键，避免热键一直被挂起失效。
+    func windowDidResignKey(_ notification: Notification) {
+        commitHistoryLimitField()
+        endAllHotkeyRecordings()
+    }
+
+    /// 点击空白处或非当前录制/输入控件时，退出快捷键录制并提交数字输入。
+    private func handleMouseDown(on hitView: NSView?) {
+        let clickedRecorder = recorders.values.first { recorder in
+            guard let hitView else { return false }
+            return hitView === recorder || hitView.isDescendant(of: recorder)
+        }
+        if clickedRecorder == nil {
+            endAllHotkeyRecordings()
+        }
+        let clickedLimitControl: Bool = {
+            guard let hitView else { return false }
+            return hitView === historyLimitField
+                || hitView.isDescendant(of: historyLimitField)
+                || hitView === historyLimitStepper
+                || hitView.isDescendant(of: historyLimitStepper)
+        }()
+        if !clickedLimitControl,
+           let editor = window?.firstResponder as? NSTextView,
+           editor.delegate as? NSTextField === historyLimitField {
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    private func endAllHotkeyRecordings(except excluded: HotkeyRecorderView? = nil) {
+        for recorder in recorders.values where recorder !== excluded && recorder.isRecording {
             recorder.endRecording()
         }
-        onClose()
+        syncRecordingState()
+    }
+
+    private func syncRecordingState() {
+        let anyRecording = recorders.values.contains(where: \.isRecording)
+        guard anyRecording != isHotkeySuspended else { return }
+        isHotkeySuspended = anyRecording
+        onRecordingChange(anyRecording)
     }
 
     /// 从系统设置回来时刷新权限与开机启动的实际状态。
@@ -110,11 +157,31 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         chooseDirectoryButton.setAccessibilityLabel("选择自动保存目录")
 
         historyLimitField = NSTextField()
+        historyLimitField.isEditable = true
+        historyLimitField.isSelectable = true
+        historyLimitField.isBezeled = true
+        historyLimitField.bezelStyle = .roundedBezel
         historyLimitField.alignment = .right
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .none
+        formatter.allowsFloats = false
+        formatter.minimum = NSNumber(value: Settings.historyLimitRange.lowerBound)
+        formatter.maximum = NSNumber(value: Settings.historyLimitRange.upperBound)
+        historyLimitField.formatter = formatter
+        historyLimitField.delegate = self
         historyLimitField.target = self
         historyLimitField.action = #selector(historyLimitChanged(_:))
         historyLimitField.widthAnchor.constraint(equalToConstant: 64).isActive = true
         historyLimitField.setAccessibilityLabel("历史保留条数")
+
+        historyLimitStepper = NSStepper()
+        historyLimitStepper.minValue = Double(Settings.historyLimitRange.lowerBound)
+        historyLimitStepper.maxValue = Double(Settings.historyLimitRange.upperBound)
+        historyLimitStepper.increment = 10
+        historyLimitStepper.valueWraps = false
+        historyLimitStepper.target = self
+        historyLimitStepper.action = #selector(historyLimitStepperChanged(_:))
+        historyLimitStepper.setAccessibilityLabel("调整历史保留条数")
 
         hotkeyHintLabel = NSTextField(
             labelWithString: "点击组合录制新快捷键（F1–F12 可单按），Esc 取消，Delete 清空。")
@@ -160,7 +227,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                     accessory: makeHStack([autoSavePathLabel, chooseDirectoryButton])),
             ]),
             makeGroup(title: "剪切板", rows: [
-                makeRow(title: "历史保留条数", accessory: historyLimitField),
+                makeRow(
+                    title: "历史保留条数",
+                    accessory: makeHStack([historyLimitField, historyLimitStepper])),
                 makeRow(title: "选中后自动粘贴", accessory: autoPasteSwitch),
                 makeRow(title: "暂停记录", accessory: pauseRecordingSwitch),
                 makeRow(title: "清空全部历史", accessory: clearHistoryButton),
@@ -212,8 +281,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func makeHotkeyRow(action: AppAction) -> NSView {
         let recorder = HotkeyRecorderView(
             action: action, hotkey: settings.hotkeys[action])
-        recorder.onRecordingChange = { [weak self] recording in
-            self?.onRecordingChange(recording)
+        recorder.onRecordingChange = { [weak self, weak recorder] recording in
+            guard let self else { return }
+            if recording {
+                self.endAllHotkeyRecordings(except: recorder)
+            }
+            self.syncRecordingState()
         }
         recorder.onKey = { [weak self] keyCode, modifiers, label in
             self?.handleRecordedKey(
@@ -315,6 +388,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         autoSaveSwitch.state = settings.autoSavePNG ? .on : .off
         autoSavePathLabel.stringValue = settings.autoSaveDirectoryPath ?? "未选择"
         historyLimitField.integerValue = settings.historyLimit
+        historyLimitStepper.integerValue = settings.historyLimit
         autoPasteSwitch.state = settings.autoPaste ? .on : .off
         pauseRecordingSwitch.state = settings.pauseRecording ? .on : .off
         for (action, recorder) in recorders {
@@ -436,10 +510,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func historyLimitChanged(_ sender: NSTextField) {
+        commitHistoryLimitField()
+    }
+
+    @objc private func historyLimitStepperChanged(_ sender: NSStepper) {
         settings.historyLimit = sender.integerValue
         applyChange()
-        // 显示钳制后的实际值（10...2000）。
-        sender.integerValue = settings.historyLimit
+        historyLimitField.integerValue = settings.historyLimit
+        historyLimitStepper.integerValue = settings.historyLimit
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard obj.object as? NSTextField === historyLimitField else { return }
+        commitHistoryLimitField()
+    }
+
+    private func commitHistoryLimitField() {
+        let raw = historyLimitField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let value = Int(raw) {
+            settings.historyLimit = value
+            applyChange()
+        }
+        historyLimitField.integerValue = settings.historyLimit
+        historyLimitStepper.integerValue = settings.historyLimit
     }
 
     /// 打开自动粘贴时检查辅助功能授权：未授权弹窗说明并引导系统设置，
@@ -495,4 +588,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 /// 顶对齐滚动容器：避免内容短于窗口高度时在顶部出现大片空白。
 private final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
+}
+
+/// 拦截左键点击空白区域，通知设置控制器退出快捷键录制或提交失焦输入。
+private final class SettingsWindow: NSWindow {
+    var onMouseDownOutsideInteractive: ((NSView?) -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            let hit = contentView?.hitTest(event.locationInWindow)
+            onMouseDownOutsideInteractive?(hit)
+        }
+        super.sendEvent(event)
+    }
 }

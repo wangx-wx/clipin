@@ -65,7 +65,9 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         self.onClose = onClose
         super.init()
         thumbnailCache.countLimit = 24
+        thumbnailCache.totalCostLimit = 4 * 1024 * 1024
         previewCache.countLimit = 3
+        previewCache.totalCostLimit = 8 * 1024 * 1024
         buildPanel()
     }
 
@@ -417,6 +419,20 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         selectRow(next)
     }
 
+    /// 供内置压测模式驱动列表翻页。
+    func driveNavigation(delta: Int) {
+        moveSelection(by: delta)
+    }
+
+    /// 供内置压测模式驱动同步搜索过滤。
+    func driveSearch(_ query: String) {
+        searchField.stringValue = query
+        reload(query: query)
+        if !displayedItems.isEmpty {
+            selectRow(0)
+        }
+    }
+
     private func refreshPreview() {
         guard let item = selectedItem else {
             previewPane.show(item: nil, previewImage: nil, autoPaste: settings.autoPaste)
@@ -436,7 +452,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         guard let url = service.thumbnailURL(for: item),
               let image = NSImage(contentsOf: url)
         else { return nil }
-        thumbnailCache.setObject(image, forKey: key)
+        thumbnailCache.setObject(image, forKey: key, cost: Self.estimatedImageCost(image, scale: 2))
         return image
     }
 
@@ -453,8 +469,14 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
               let image = HistoryImageDecoder.makePreviewImage(
                   at: url, maxPixelSize: maxPixel, backingScale: scale)
         else { return cachedThumbnail(for: item) }
-        previewCache.setObject(image, forKey: key)
+        previewCache.setObject(image, forKey: key, cost: Self.estimatedImageCost(image, scale: scale))
         return image
+    }
+
+    private static func estimatedImageCost(_ image: NSImage, scale: CGFloat) -> Int {
+        let w = max(1, Int((image.size.width * scale).rounded()))
+        let h = max(1, Int((image.size.height * scale).rounded()))
+        return w * h * 4
     }
 
     private func deleteSelected() {
