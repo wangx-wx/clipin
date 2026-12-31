@@ -67,9 +67,15 @@ final class CaptureOverlayController {
         if detectWindows { loadWindowCandidates() }
     }
 
-    /// 后台取窗口列表并复用该 SCShareableContent 并发预截当前屏整屏帧，
-    /// 让用户框选松手时直接命中缓存、0 延迟弹出编辑器工具栏。
+    /// 同步通过 CGWindowListCopyWindowInfo 按严格 Z-order（从前到后）读取可见窗口列表（0ms 即用），
+    /// 同时在后台预截当前屏整屏帧，让用户松手时 0 延迟弹出编辑器工具栏。
     private func loadWindowCandidates() {
+        let frames = Self.frontToBackWindowFrames()
+        for entry in self.windows {
+            (entry.window.contentView as? CaptureOverlayView)?
+                .setWindowCandidates(frames)
+        }
+
         let targetScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
             ?? NSScreen.main
         prefetchDisplayID = targetScreen?.displayID
@@ -79,30 +85,36 @@ final class CaptureOverlayController {
                   !Task.isCancelled
             else { return nil }
             self.cachedContent = content
-            let primaryHeight = NSScreen.screens
-                .first { $0.frame.origin == .zero }?.frame.height
-                ?? NSScreen.main?.frame.height ?? 0
-            let frames = content.windows.compactMap { window -> CGRect? in
-                guard window.isOnScreen, window.windowLayer == 0,
-                      window.owningApplication?.bundleIdentifier
-                        != Bundle.main.bundleIdentifier,
-                      window.frame.width >= 40,
-                      window.frame.height >= 40
-                else { return nil }
-                return WindowSelectionGeometry.appKitFrame(
-                    fromQuartzFrame: window.frame,
-                    primaryScreenHeight: primaryHeight)
-            }
-            for entry in self.windows {
-                (entry.window.contentView as? CaptureOverlayView)?
-                    .setWindowCandidates(frames)
-            }
             guard self.keepOpenOnFinish, let targetScreen, !Task.isCancelled else {
                 return nil
             }
             return try? await QuickCaptureService.captureImage(
                 selection: targetScreen.frame, screen: targetScreen, cachedContent: content)
         }
+    }
+
+    /// CGWindowListCopyWindowInfo 由 WindowServer 保证严格按屏幕 Z-order（从最前到最后）返回，
+    /// 解决 SCShareableContent.windows 无序导致命中下层窗口的问题，并过滤透明幽灵窗口。
+    private static func frontToBackWindowFrames() -> [CGRect] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let rawList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        let primaryHeight = NSScreen.screens
+            .first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height ?? 0
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let candidates: [WindowSelectionGeometry.WindowCandidate] = rawList.compactMap { info in
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict),
+                  let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                  let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue,
+                  let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+            else { return nil }
+            return WindowSelectionGeometry.WindowCandidate(
+                quartzFrame: rect, layer: layer, alpha: alpha, ownerPID: pid)
+        }
+        return WindowSelectionGeometry.orderedAppKitFrames(
+            from: candidates, excludingPID: currentPID, primaryScreenHeight: primaryHeight)
     }
 
     /// 供编辑器松手时取出预截冻结帧与已缓存的 SCShareableContent。

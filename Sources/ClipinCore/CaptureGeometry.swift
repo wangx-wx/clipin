@@ -274,9 +274,23 @@ public enum AutoSaveFilename {
     }
 }
 
-/// 窗口识别几何：ScreenCaptureKit 窗口 frame 为左上原点全局坐标，
+/// 窗口识别几何：CGWindowList / ScreenCaptureKit 窗口 frame 为左上原点全局坐标，
 /// 覆盖层用 AppKit 左下原点全局坐标。
 public enum WindowSelectionGeometry {
+    public struct WindowCandidate: Equatable, Sendable {
+        public let quartzFrame: CGRect
+        public let layer: Int
+        public let alpha: Double
+        public let ownerPID: Int32
+
+        public init(quartzFrame: CGRect, layer: Int, alpha: Double, ownerPID: Int32) {
+            self.quartzFrame = quartzFrame
+            self.layer = layer
+            self.alpha = alpha
+            self.ownerPID = ownerPID
+        }
+    }
+
     public static func appKitFrame(
         fromQuartzFrame frame: CGRect, primaryScreenHeight: CGFloat
     ) -> CGRect {
@@ -285,6 +299,25 @@ public enum WindowSelectionGeometry {
             y: primaryScreenHeight - frame.maxY,
             width: frame.width,
             height: frame.height)
+    }
+
+    /// 过滤非普通层、透明幽灵窗、自身进程窗与过小窗口，严格保持输入的从前到后（Z-order）顺序。
+    public static func orderedAppKitFrames(
+        from candidates: [WindowCandidate],
+        excludingPID: Int32,
+        primaryScreenHeight: CGFloat
+    ) -> [CGRect] {
+        candidates.compactMap { candidate in
+            guard candidate.layer == 0,
+                  candidate.alpha > 0,
+                  candidate.ownerPID != excludingPID,
+                  candidate.quartzFrame.width >= 40,
+                  candidate.quartzFrame.height >= 40
+            else { return nil }
+            return appKitFrame(
+                fromQuartzFrame: candidate.quartzFrame,
+                primaryScreenHeight: primaryScreenHeight)
+        }
     }
 
     /// candidates 按前到后排列，返回鼠标下最前面的窗口，

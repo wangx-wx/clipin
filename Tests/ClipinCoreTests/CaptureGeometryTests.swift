@@ -336,4 +336,28 @@ struct WindowSelectionGeometryTests {
             candidates: [CGRect(x: 100, y: 100, width: 400, height: 300)],
             in: screen) == nil)
     }
+
+    @Test("按 CGWindowList Z-order 过滤透明/非普通层/自身/过小窗口并保持从前到后顺序")
+    func filtersAndPreservesZOrder() {
+        let raw: [WindowSelectionGeometry.WindowCandidate] = [
+            // 自身窗口 -> 排除
+            .init(quartzFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), layer: 0, alpha: 1, ownerPID: 999),
+            // 透明幽灵窗 -> 排除
+            .init(quartzFrame: CGRect(x: 100, y: 100, width: 600, height: 400), layer: 0, alpha: 0, ownerPID: 100),
+            // 非普通层级（菜单栏/悬浮层） -> 排除
+            .init(quartzFrame: CGRect(x: 0, y: 0, width: 1440, height: 40), layer: 25, alpha: 1, ownerPID: 101),
+            // 过小窗口 -> 排除
+            .init(quartzFrame: CGRect(x: 200, y: 200, width: 30, height: 30), layer: 0, alpha: 1, ownerPID: 102),
+            // 最上层有效窗口
+            .init(quartzFrame: CGRect(x: 200, y: 100, width: 500, height: 400), layer: 0, alpha: 1, ownerPID: 200),
+            // 下层有效窗口
+            .init(quartzFrame: CGRect(x: 0, y: 0, width: 1200, height: 800), layer: 0, alpha: 1, ownerPID: 201),
+        ]
+        let frames = WindowSelectionGeometry.orderedAppKitFrames(
+            from: raw, excludingPID: 999, primaryScreenHeight: 900)
+        #expect(frames.count == 2)
+        // 保持从前到后顺序，最上层窗口排第一。
+        #expect(frames[0] == CGRect(x: 200, y: 400, width: 500, height: 400))
+        #expect(frames[1] == CGRect(x: 0, y: 100, width: 1200, height: 800))
+    }
 }
