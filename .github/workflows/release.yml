@@ -1,0 +1,61 @@
+name: Release DMG
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'wangx-wx/clipin'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: bash scripts/test.sh
+
+      - name: Build and package DMG
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          CLIPIN_VERSION="$VERSION" bash scripts/package-dmg.sh
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          DMG_FILE="$(ls dist/Clipin-*.dmg | head -n 1)"
+          SHA_FILE="${DMG_FILE}.sha256"
+          NOTES_FILE="$(mktemp)"
+          trap 'rm -f "$NOTES_FILE"' EXIT
+          cat > "$NOTES_FILE" <<'EOF'
+          ## 安装说明（macOS 14+ / Apple Silicon）
+
+          1. 下载下方 `.dmg` 文件并打开，将 `Clipin.app` 拖入 `Applications` 文件夹。
+          2. 本版本未经过 Apple 公证，首次打开如提示「已损坏」或「无法验证开发者」，在终端执行以下命令解除隔离即可：
+             ```bash
+             xattr -dr com.apple.quarantine /Applications/Clipin.app
+             ```
+          3. 首次截图时按引导授予「屏幕录制」权限；剪切板自动粘贴需授予「辅助功能」权限。
+          EOF
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$DMG_FILE" "$SHA_FILE" --clobber
+          else
+            gh release create "$TAG_NAME" "$DMG_FILE" "$SHA_FILE" \
+              --title "Clipin ${TAG_NAME}" \
+              --notes-file "$NOTES_FILE"
+          fi

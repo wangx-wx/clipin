@@ -1,0 +1,139 @@
+import Foundation
+import Testing
+import ClipinCore
+
+@Suite("ClipboardHistory")
+struct HistoryTests {
+    private let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+    @Test("新增文字置顶")
+    func recordTextPutsNewestFirst() {
+        var history = ClipboardHistory(limit: 300)
+        history.recordText("第一条", sourceAppName: nil, at: t0)
+        history.recordText("第二条", sourceAppName: "Safari", at: t0.addingTimeInterval(60))
+        #expect(history.items.map(\.text) == ["第二条", "第一条"])
+        #expect(history.items[0].kind == .text)
+        #expect(history.items[0].sourceAppName == "Safari")
+    }
+
+    @Test("重复文字去重并移到最前，不新增")
+    func duplicateTextMovesToFront() {
+        var history = ClipboardHistory(limit: 300)
+        let first = history.recordText("重复", sourceAppName: nil, at: t0)
+        history.recordText("中间", sourceAppName: nil, at: t0.addingTimeInterval(10))
+        let again = history.recordText("重复", sourceAppName: nil, at: t0.addingTimeInterval(20))
+        #expect(history.items.count == 2)
+        #expect(history.items[0].text == "重复")
+        #expect(again?.item.id == first?.item.id)
+        #expect(history.items[0].createdAt == t0.addingTimeInterval(20))
+    }
+
+    @Test("重复图片按哈希去重")
+    func duplicateImageMovesToFront() {
+        var history = ClipboardHistory(limit: 300)
+        history.recordImage(hash: "abc", pixelWidth: 100, pixelHeight: 50,
+                            sourceAppName: nil, at: t0)
+        history.recordText("文字", sourceAppName: nil, at: t0.addingTimeInterval(10))
+        history.recordImage(hash: "abc", pixelWidth: 100, pixelHeight: 50,
+                            sourceAppName: nil, at: t0.addingTimeInterval(20))
+        #expect(history.items.count == 2)
+        #expect(history.items[0].kind == .image)
+        #expect(history.items[0].imageHash == "abc")
+    }
+
+    @Test("超过上限淘汰最旧并回报被淘汰条目")
+    func limitEvictsOldest() {
+        var history = ClipboardHistory(limit: 2)
+        history.recordText("一", sourceAppName: nil, at: t0)
+        history.recordText("二", sourceAppName: nil, at: t0.addingTimeInterval(1))
+        let result = history.recordText("三", sourceAppName: nil, at: t0.addingTimeInterval(2))
+        #expect(history.items.map(\.text) == ["三", "二"])
+        #expect(result?.removed.map(\.text) == ["一"])
+    }
+
+    @Test("调小上限立即淘汰")
+    func shrinkingLimitEvicts() {
+        var history = ClipboardHistory(limit: 300)
+        for i in 0..<5 {
+            history.recordText("条目\(i)", sourceAppName: nil,
+                               at: t0.addingTimeInterval(Double(i)))
+        }
+        let removed = history.setLimit(2)
+        #expect(history.items.count == 2)
+        #expect(removed.count == 3)
+    }
+
+    @Test("暂停记录时不新增")
+    func pausedDoesNotRecord() {
+        var history = ClipboardHistory(limit: 300)
+        history.isPaused = true
+        let result = history.recordText("不该记录", sourceAppName: nil, at: t0)
+        #expect(result == nil)
+        #expect(history.items.isEmpty)
+    }
+
+    @Test("空白文字不记录")
+    func blankTextIgnored() {
+        var history = ClipboardHistory(limit: 300)
+        let blank = history.recordText("   \n ", sourceAppName: nil, at: t0)
+        #expect(blank == nil)
+        #expect(history.items.isEmpty)
+    }
+
+    @Test("删除单条与清空")
+    func removeAndClear() {
+        var history = ClipboardHistory(limit: 300)
+        history.recordText("一", sourceAppName: nil, at: t0)
+        history.recordText("二", sourceAppName: nil, at: t0.addingTimeInterval(1))
+        let target = history.items[1]
+        let removed = history.remove(id: target.id)
+        #expect(removed?.text == "一")
+        #expect(history.items.count == 1)
+        let removedAgain = history.remove(id: target.id)
+        #expect(removedAgain == nil)
+        let clearedItems = history.clear()
+        #expect(clearedItems.count == 1)
+        #expect(history.items.isEmpty)
+    }
+
+    @Test("搜索文字大小写不敏感，空查询返回全部")
+    func searchText() {
+        var history = ClipboardHistory(limit: 300)
+        history.recordText("Hello World", sourceAppName: nil, at: t0)
+        history.recordText("另一条", sourceAppName: nil, at: t0.addingTimeInterval(1))
+        #expect(history.search("hello").count == 1)
+        #expect(history.search("WORLD").first?.text == "Hello World")
+        #expect(history.search("").count == 2)
+        #expect(history.search("不存在").isEmpty)
+    }
+
+    @Test("搜索图片按类型与尺寸元数据匹配")
+    func searchImageMetadata() {
+        var history = ClipboardHistory(limit: 300)
+        history.recordImage(hash: "abc", pixelWidth: 1280, pixelHeight: 720,
+                            sourceAppName: "预览", at: t0)
+        history.recordText("文字", sourceAppName: nil, at: t0.addingTimeInterval(1))
+        #expect(history.search("图片").first?.kind == .image)
+        #expect(history.search("1280").first?.kind == .image)
+        #expect(history.search("预览").first?.kind == .image)
+    }
+
+    @Test("敏感类型判定")
+    func sensitiveTypes() {
+        #expect(PasteboardSensitivity.isSensitive(types: ["org.nspasteboard.ConcealedType"]))
+        #expect(PasteboardSensitivity.isSensitive(types: ["org.nspasteboard.TransientType"]))
+        #expect(PasteboardSensitivity.isSensitive(types: ["org.nspasteboard.AutoGeneratedType"]))
+        #expect(PasteboardSensitivity.isSensitive(
+            types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
+        #expect(!PasteboardSensitivity.isSensitive(types: ["public.utf8-plain-text"]))
+        #expect(!PasteboardSensitivity.isSensitive(types: []))
+    }
+
+    @Test("内容哈希稳定且区分内容")
+    func contentHash() {
+        let a = ContentHash.sha256Hex(Data("clipin".utf8))
+        #expect(a == ContentHash.sha256Hex(Data("clipin".utf8)))
+        #expect(a != ContentHash.sha256Hex(Data("other".utf8)))
+        #expect(a.count == 64)
+    }
+}

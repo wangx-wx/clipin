@@ -1,0 +1,321 @@
+import AppKit
+import ClipinCore
+import UniformTypeIdentifiers
+
+/// 菜单栏“贴图”子菜单动作。
+enum PinMenuAction {
+    case close(UUID)
+    case closeAll
+}
+
+/// 贴图管理器：多张独立面板的集合与三处来源接入。
+/// 原图 PNG 数据只在内存保留供保存，退出不落盘、不恢复。
+@MainActor
+final class PinManager {
+    private(set) var collection = PinCollection()
+    private var controllers: [UUID: PinPanelController] = [:]
+    private var originalData: [UUID: Data] = [:]
+    private var originalText: [UUID: String] = [:]
+    var onChange: (() -> Void)?
+    /// 右键编辑请求：贴图 id、原图 PNG、当前 frame。由 AppDelegate 打开编辑器。
+    var onEditRequest: ((UUID, Data, CGRect) -> Void)?
+
+    private static let lastSaveDirectoryKey = "clipin.pin.lastSaveDirectory"
+    /// 最近一次快速截图的选区与像素尺寸：随后 ⌥⌘P 贴剪切板时
+    /// 若图片像素吻合，贴回原选区位置而非居中。
+    private var lastCapture: (frame: CGRect, pixelWidth: Int, pixelHeight: Int)?
+
+    func noteCapture(frame: CGRect, pixelWidth: Int, pixelHeight: Int) {
+        lastCapture = (frame, pixelWidth, pixelHeight)
+    }
+
+    /// 直接以导出 PNG 的真实像素尺寸记录最近一次截图位置，避免缩放屏下估算差 1px 失配。
+    func noteCapture(frame: CGRect, pngData: Data) {
+        guard let rep = NSBitmapImageRep(data: pngData),
+              rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return }
+        lastCapture = (frame, rep.pixelsWide, rep.pixelsHigh)
+    }
+
+    var pins: [PinState] { collection.pins }
+
+    // MARK: - 来源
+
+    /// 贴出剪切板当前图片或纯文本；无可用内容返回 false 由调用方温和提示。
+    @discardableResult
+    func pinFromPasteboard() -> Bool {
+        let pasteboard = NSPasteboard.general
+        if let png = pasteboard.data(forType: .png) {
+            return pin(pngData: png, preferredFrame: matchingCaptureFrame(for: png))
+        }
+        if let tiff = pasteboard.data(forType: .tiff),
+           let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            return pin(pngData: png)
+        }
+        if let text = pasteboard.string(forType: .string),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return pin(text: text)
+        }
+        return false
+    }
+
+    /// 贴出纯文本内容（只渲染文本本身，不附带多余标题或提示）。
+    @discardableResult
+    func pin(text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let pngData = Self.renderTextPNG(trimmed)
+        else { return false }
+        let beforeIDs = Set(collection.pins.map(\.id))
+        guard pin(pngData: pngData) else { return false }
+        if let newPin = collection.pins.first(where: { !beforeIDs.contains($0.id) }) {
+            originalText[newPin.id] = text
+        }
+        return true
+    }
+
+    private static func renderTextPNG(_ text: String) -> Data? {
+        let scale: CGFloat = NSScreen.main?.backingScaleFactor ?? 2
+        let padding: CGFloat = 14
+        let maxTextWidth: CGFloat = 480
+        let maxTextHeight: CGFloat = 600
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let bgColor = isDark
+            ? NSColor(srgbRed: 34 / 255, green: 34 / 255, blue: 38 / 255, alpha: 1)
+            : NSColor.white
+        let fgColor = isDark
+            ? NSColor(srgbRed: 242 / 255, green: 242 / 255, blue: 247 / 255, alpha: 1)
+            : NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1)
+        let borderColor = isDark
+            ? NSColor.white.withAlphaComponent(0.14)
+            : NSColor.black.withAlphaComponent(0.10)
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineSpacing = 3
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 14, weight: .regular),
+            .foregroundColor: fgColor,
+            .paragraphStyle: paragraph,
+        ]
+        let nsText = text as NSString
+        let measured = nsText.boundingRect(
+            with: CGSize(width: maxTextWidth, height: maxTextHeight),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attributes)
+        let textWidth = ceil(max(24, min(maxTextWidth, measured.width)))
+        let textHeight = ceil(max(20, min(maxTextHeight, measured.height)))
+        let cardSize = CGSize(width: textWidth + padding * 2, height: textHeight + padding * 2)
+        let pixelWidth = max(1, Int((cardSize.width * scale).rounded()))
+        let pixelHeight = max(1, Int((cardSize.height * scale).rounded()))
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0),
+            let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return nil }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let transform = NSAffineTransform()
+        transform.scale(by: scale)
+        transform.concat()
+
+        let cardRect = CGRect(origin: .zero, size: cardSize)
+        bgColor.setFill()
+        NSBezierPath(rect: cardRect).fill()
+        borderColor.setStroke()
+        let border = NSBezierPath(rect: cardRect.insetBy(dx: 0.5, dy: 0.5))
+        border.lineWidth = 1
+        border.stroke()
+
+        let textRect = CGRect(x: padding, y: padding, width: textWidth, height: textHeight)
+        nsText.draw(
+            with: textRect,
+            options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine],
+            attributes: attributes)
+
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// 剪切板图片与最近一次快速截图像素吻合时，返回原选区 frame。
+    private func matchingCaptureFrame(for pngData: Data) -> CGRect? {
+        guard let lastCapture,
+              let rep = NSBitmapImageRep(data: pngData),
+              rep.pixelsWide == lastCapture.pixelWidth,
+              rep.pixelsHigh == lastCapture.pixelHeight
+        else { return nil }
+        return lastCapture.frame
+    }
+
+    /// 贴一张 PNG（编辑器完成、历史图片共用）。
+    /// preferredFrame 非空时贴在该位置（截图选区原位），否则居中。
+    @discardableResult
+    func pin(pngData: Data, preferredFrame: CGRect? = nil) -> Bool {
+        guard let rep = NSBitmapImageRep(data: pngData),
+              rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return false }
+        let screen = preferredFrame.flatMap { frame in
+            NSScreen.screens.first {
+                $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+            }
+        } ?? Self.screenUnderMouse() ?? NSScreen.main
+        guard let screen else { return false }
+        let frame: CGRect
+        if let preferredFrame {
+            frame = PinGeometry.frame(
+                preferred: preferredFrame, visibleFrame: screen.visibleFrame)
+        } else {
+            var centered = PinGeometry.initialFrame(
+                pixelSize: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh),
+                backingScale: screen.backingScaleFactor,
+                visibleFrame: screen.visibleFrame)
+            // 多张时阶梯错开，避免完全重叠。
+            let offset = CGFloat(collection.pins.count % 5) * 24
+            centered.origin.x += offset
+            centered.origin.y -= offset
+            frame = PinGeometry.clampedOrigin(
+                frame: centered, visibleFrame: screen.visibleFrame)
+        }
+
+        let state = collection.add(
+            frame: frame,
+            pixelWidth: rep.pixelsWide, pixelHeight: rep.pixelsHigh)
+        originalData[state.id] = pngData
+        let id = state.id
+        let controller = PinPanelController(
+            state: state, pngData: pngData,
+            callbacks: .init(
+                onFrameChange: { [weak self] frame in
+                    self?.collection.updateFrame(frame, id: id)
+                },
+                onOpacityChange: { [weak self] opacity in
+                    self?.collection.setOpacity(opacity, id: id)
+                },
+                onEdit: { [weak self] in self?.requestEdit(id: id) },
+                onToggleShadow: { [weak self] in
+                    self?.toggleShadow(id: id)
+                },
+                onClose: { [weak self] in self?.close(id: id) },
+                onCloseAll: { [weak self] in self?.closeAll() },
+                onCopy: { [weak self] in self?.copy(id: id) },
+                onSave: { [weak self] in self?.save(id: id) }))
+        controllers[id] = controller
+        controller.show()
+        onChange?()
+        return true
+    }
+
+    // MARK: - 操作
+
+    func handleMenuAction(_ action: PinMenuAction) {
+        switch action {
+        case .close(let id): close(id: id)
+        case .closeAll: closeAll()
+        }
+    }
+
+    func toggleShadow(id: UUID) {
+        let next = !(collection[id]?.hasShadow ?? true)
+        collection.setShadow(next, id: id)
+        syncController(id: id)
+        onChange?()
+    }
+
+    /// 右键编辑：收起贴图，把原图与 frame 交给编辑器。
+    func requestEdit(id: UUID) {
+        guard let data = originalData[id],
+              let state = collection[id] else { return }
+        controllers[id]?.setEditing(true)
+        onEditRequest?(id, data, state.frame)
+    }
+
+    /// 编辑结束：回贴新图（或取消时原图不变）并恢复显示。
+    func finishEdit(id: UUID, pngData: Data?) {
+        if let pngData, let rep = NSBitmapImageRep(data: pngData) {
+            originalData[id] = pngData
+            collection.updatePixels(
+                width: rep.pixelsWide, height: rep.pixelsHigh, id: id)
+            controllers[id]?.replaceImage(pngData: pngData)
+            onChange?()
+        }
+        controllers[id]?.setEditing(false)
+    }
+
+    func close(id: UUID) {
+        controllers[id]?.closePanel()
+        controllers[id] = nil
+        originalData[id] = nil
+        originalText[id] = nil
+        collection.close(id: id)
+        onChange?()
+    }
+
+    func closeAll() {
+        for controller in controllers.values {
+            controller.closePanel()
+        }
+        controllers.removeAll()
+        originalData.removeAll()
+        originalText.removeAll()
+        collection.closeAll()
+        onChange?()
+    }
+
+    /// 复制内容到剪切板（文本贴图复制回纯文本，图片贴图复制原图 PNG）。
+    func copy(id: UUID) {
+        if let text = originalText[id] {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            return
+        }
+        guard let data = originalData[id] else { return }
+        PNGExport.copyToPasteboard(data)
+    }
+
+    /// 保存为 PNG：系统保存面板自选目录、记住上次、原图实际像素。
+    func save(id: UUID) {
+        guard let data = originalData[id] else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = AutoSaveFilename.fileName(for: Date())
+        if let path = UserDefaults.standard.string(
+            forKey: Self.lastSaveDirectoryKey) {
+            panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        panel.level = NSWindow.Level(
+            rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try data.write(to: url)
+            UserDefaults.standard.set(
+                url.deletingLastPathComponent().path,
+                forKey: Self.lastSaveDirectoryKey)
+        } catch {
+            PNGExport.presentAlert(
+                title: "保存失败",
+                message: "未能写入所选位置，请换个目录重试。")
+        }
+    }
+
+    private func syncController(id: UUID) {
+        guard let state = collection[id] else { return }
+        controllers[id]?.apply(state)
+    }
+
+    private static func screenUnderMouse() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) }
+    }
+}
