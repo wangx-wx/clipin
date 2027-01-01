@@ -26,7 +26,7 @@ final class HistoryPanelSurfaceView: NSView {
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
         layer?.borderWidth = Theme.hairlineWidth(for: self)
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        layer?.borderColor = Theme.windowBorderColor(for: effectiveAppearance)
     }
 }
 
@@ -194,7 +194,7 @@ final class HistoryPreviewPaneView: NSView {
             ? NSColor(srgbRed: 32 / 255, green: 34 / 255, blue: 41 / 255, alpha: 1)
             : NSColor.white).cgColor
         previewCard.layer?.borderWidth = Theme.hairlineWidth(for: previewCard)
-        previewCard.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+        previewCard.layer?.borderColor = Theme.cardBorderColor(for: effectiveAppearance)
     }
 
     func show(item: HistoryItem?, previewImage: NSImage?, autoPaste: Bool) {

@@ -691,6 +691,6 @@ private final class ToolbarSurfaceView: NSView {
         layer?.cornerRadius = 9
         layer?.masksToBounds = true
         layer?.borderWidth = Theme.hairlineWidth(for: self)
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
+        layer?.borderColor = Theme.windowBorderColor(for: effectiveAppearance)
     }
 }

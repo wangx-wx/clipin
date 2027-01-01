@@ -94,14 +94,14 @@ enum UpdateCheckService {
             ClipinLog.info("update", "already up to date (v\(current))")
             activePrompt?.dismiss()
             activePrompt = ClipinDialogPanel.present(
-                width: 380,
+                width: 300,
                 tone: .success,
                 symbolName: "checkmark.circle",
                 title: "已是最新版本",
-                badge: "v\(current)",
+                badge: "Clipin v\(current)",
                 message: "当前安装的 Clipin 已是最新正式版本，无需更新。",
                 actions: [
-                    .init(title: "好", style: .primary),
+                    .init(title: "知道了", style: .primary),
                 ],
                 onDismiss: { activePrompt = nil })
         case .updateAvailable(let latest, let url, let notes):

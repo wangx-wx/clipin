@@ -102,11 +102,18 @@ final class QuickCaptureService {
         else {
             throw CaptureError.displayNotFound
         }
-        // 排除 Clipin 自己的窗口（贴图/工具栏/阴影），截图不带它们。
-        let ownWindows = content.windows.filter {
-            $0.owningApplication?.bundleIdentifier == Bundle.main.bundleIdentifier
-        }
-        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+        // 仅排除截图遮罩、编辑器、工具栏与贴图窗口，允许正常截取 Clipin 自己的设置窗与提示弹窗。
+        let excludedWindowIDs = Set(
+            NSApp.windows.compactMap { window -> CGWindowID? in
+                let shouldExclude = window is EditorWindow
+                    || window is EditorToolbarPanel
+                    || window is PinPanel
+                    || window.level.rawValue >= NSWindow.Level.screenSaver.rawValue
+                guard shouldExclude, window.windowNumber > 0 else { return nil }
+                return CGWindowID(window.windowNumber)
+            })
+        let ownExcludedWindows = content.windows.filter { excludedWindowIDs.contains($0.windowID) }
+        let filter = SCContentFilter(display: display, excludingWindows: ownExcludedWindows)
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = CaptureCoordinateConverter.sourceRect(
             selection: selection, screenFrame: screen.frame)

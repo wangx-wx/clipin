@@ -61,8 +61,11 @@ struct ClipinDialogPanelTests {
             #expect(UITestSupport.isWithinBounds(rLink, outer: surface.bounds))
             #expect(!rLater.intersects(rPrimary))
             #expect(!rLink.intersects(rLater))
-            #expect(rLink.maxX < rLater.minX)
+            #expect(!rLink.intersects(rPrimary))
+            // 方案 2：双按钮等宽并排，链接按钮居中位于按钮下方（AppKit 坐标系下 maxY 更小）
+            #expect(abs(rLater.width - rPrimary.width) < 1.5)
             #expect(rLater.maxX < rPrimary.minX)
+            #expect(rLink.maxY <= rLater.minY)
         }
     }
 

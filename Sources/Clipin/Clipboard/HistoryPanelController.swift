@@ -357,6 +357,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         let clampedX = min(max(idealX, visible.minX + 12), visible.maxX - size.width - 12)
         let clampedY = min(max(idealY, visible.minY + 12), visible.maxY - size.height - 12)
         panel.setFrame(NSRect(origin: NSPoint(x: clampedX, y: clampedY), size: size), display: false)
+        panel.invalidateShadow()
     }
 
     // MARK: - 键盘流（窗口级统一拦截，永不因焦点切换失灵）

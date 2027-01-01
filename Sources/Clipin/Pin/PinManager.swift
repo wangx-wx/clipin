@@ -19,16 +19,27 @@ final class PinManager {
     /// 右键编辑请求：贴图 id、原图 PNG、当前 frame。由 AppDelegate 打开编辑器。
     var onEditRequest: ((UUID, Data, CGRect) -> Void)?
 
-    /// 最近一次快速截图的选区与像素尺寸：随后 ⌥⌘P 贴剪切板时
-    /// 若图片像素吻合，贴回原选区位置而非居中。
+    /// 最近 10 次截图的原选区位置（按内容哈希索引，约 800B，退出清空）：
+    /// 连按 ⌥3 顺延贴出或从剪切板历史贴图时，均可精准贴回各自当初截图的原位置。
+    private var recentCaptureFrames: [String: CGRect] = [:]
+    private var recentCaptureOrder: [String] = []
+    private static let maxCaptureFrameHistory = 10
     private var lastCapture: (frame: CGRect, pixelWidth: Int, pixelHeight: Int)?
 
     func noteCapture(frame: CGRect, pixelWidth: Int, pixelHeight: Int) {
         lastCapture = (frame, pixelWidth, pixelHeight)
     }
 
-    /// 直接以导出 PNG 的真实像素尺寸记录最近一次截图位置，避免缩放屏下估算差 1px 失配。
+    /// 直接以导出 PNG 的内容哈希与真实像素尺寸记录截图原位，保留最近 10 条。
     func noteCapture(frame: CGRect, pngData: Data) {
+        let key = "img:\(ContentHash.sha256Hex(pngData))"
+        recentCaptureFrames[key] = frame
+        recentCaptureOrder.removeAll { $0 == key }
+        recentCaptureOrder.append(key)
+        if recentCaptureOrder.count > Self.maxCaptureFrameHistory {
+            let removed = recentCaptureOrder.removeFirst()
+            recentCaptureFrames.removeValue(forKey: removed)
+        }
         guard let rep = NSBitmapImageRep(data: pngData),
               rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return }
         lastCapture = (frame, rep.pixelsWide, rep.pixelsHigh)
@@ -198,7 +209,7 @@ final class PinManager {
     }
 
     /// 贴一张 PNG（编辑器完成、历史图片共用）。
-    /// preferredFrame 非空时贴在该位置（截图选区原位），否则居中。
+    /// preferredFrame 非空时贴在该位置；否则若 contentKey 命中最近 10 次截图记录，同样贴回原位；其余居中。
     @discardableResult
     func pin(
         pngData: Data,
@@ -207,16 +218,18 @@ final class PinManager {
     ) -> Bool {
         guard let rep = NSBitmapImageRep(data: pngData),
               rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return false }
-        let screen = preferredFrame.flatMap { frame in
+        let resolvedPreferredFrame = preferredFrame
+            ?? contentKey.flatMap { recentCaptureFrames[$0] }
+        let screen = resolvedPreferredFrame.flatMap { frame in
             NSScreen.screens.first {
                 $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
             }
         } ?? Self.screenUnderMouse() ?? NSScreen.main
         guard let screen else { return false }
         let frame: CGRect
-        if let preferredFrame {
+        if let resolvedPreferredFrame {
             frame = PinGeometry.frame(
-                preferred: preferredFrame, visibleFrame: screen.visibleFrame)
+                preferred: resolvedPreferredFrame, visibleFrame: screen.visibleFrame)
         } else {
             var centered = PinGeometry.initialFrame(
                 pixelSize: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh),

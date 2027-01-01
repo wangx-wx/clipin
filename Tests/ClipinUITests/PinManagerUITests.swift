@@ -108,4 +108,44 @@ struct PinManagerUITests {
         #expect(manager.pinFromPasteboard(fallbackImageProvider: fallback))
         #expect(manager.pins.count == 3)
     }
+
+    @Test("连截 3 张不同位置的图，连按 ⌥3 顺延贴出时各自贴回当初截图的原位置")
+    func cascadePinRestoresOriginalCaptureFrames() {
+        UITestSupport.ensureAppReady()
+        guard let screen = NSScreen.main else { return }
+        let manager = PinManager()
+        defer { manager.closeAll() }
+
+        let visible = screen.visibleFrame
+        let frame1 = CGRect(x: visible.minX + 60, y: visible.minY + 60, width: 100, height: 60)
+        let frame2 = CGRect(x: visible.minX + 240, y: visible.minY + 140, width: 110, height: 65)
+        let frame3 = CGRect(x: visible.minX + 420, y: visible.minY + 220, width: 120, height: 70)
+
+        let png1 = Self.makePNG(color: .systemRed, width: 100, height: 60)
+        let png2 = Self.makePNG(color: .systemGreen, width: 110, height: 65)
+        let png3 = Self.makePNG(color: .systemBlue, width: 120, height: 70)
+
+        manager.noteCapture(frame: frame1, pngData: png1)
+        manager.noteCapture(frame: frame2, pngData: png2)
+        manager.noteCapture(frame: frame3, pngData: png3)
+
+        let historyImages: [(data: Data, key: String)] = [
+            (png3, "img:\(ContentHash.sha256Hex(png3))"),
+            (png2, "img:\(ContentHash.sha256Hex(png2))"),
+            (png1, "img:\(ContentHash.sha256Hex(png1))"),
+        ]
+        let fallback: (Set<String>) -> (data: Data, contentKey: String)? = { pinnedKeys in
+            historyImages.first(where: { !pinnedKeys.contains($0.key) }).map { ($0.data, $0.key) }
+        }
+
+        PNGExport.copyToPasteboard(png3)
+        #expect(manager.pinFromPasteboard(fallbackImageProvider: fallback))
+        #expect(manager.pinFromPasteboard(fallbackImageProvider: fallback))
+        #expect(manager.pinFromPasteboard(fallbackImageProvider: fallback))
+        #expect(manager.pins.count == 3)
+
+        #expect(manager.pins[0].frame.origin == frame3.origin)
+        #expect(manager.pins[1].frame.origin == frame2.origin)
+        #expect(manager.pins[2].frame.origin == frame1.origin)
+    }
 }

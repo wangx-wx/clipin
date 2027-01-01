@@ -482,7 +482,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
                 title: enabled ? "开启开机启动失败" : "关闭开机启动失败",
                 message: "\(failure)\n若 Clipin 不在「应用程序」文件夹中，请先移入后再试。",
                 actions: [
-                    .init(title: "好", style: .primary),
+                    .init(title: "知道了", style: .primary),
                 ])
             return
         }

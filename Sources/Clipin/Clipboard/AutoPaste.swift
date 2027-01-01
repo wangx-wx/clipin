@@ -59,7 +59,7 @@ enum AutoPaste {
                 .init(title: "前往设置", style: .secondary) {
                     openAccessibilitySettings()
                 },
-                .init(title: "好", style: .primary),
+                .init(title: "知道了", style: .primary),
             ])
     }
 

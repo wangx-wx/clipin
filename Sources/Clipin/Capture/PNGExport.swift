@@ -78,7 +78,7 @@ enum PNGExport {
             title: title,
             message: message,
             actions: [
-                .init(title: "好", style: .primary),
+                .init(title: "知道了", style: .primary),
             ])
     }
 }

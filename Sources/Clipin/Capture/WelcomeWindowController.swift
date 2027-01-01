@@ -82,6 +82,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
             content.layoutSubtreeIfNeeded()
             window.setContentSize(content.fittingSize)
             window.center()
+            window.invalidateShadow()
         }
     }
 
@@ -411,7 +412,7 @@ private final class KeycapBadgeView: NSView {
             ? NSColor(srgbRed: 58 / 255, green: 58 / 255, blue: 62 / 255, alpha: 1)
             : NSColor.white).cgColor
         layer?.borderWidth = Theme.hairlineWidth(for: self)
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
+        layer?.borderColor = Theme.cardBorderColor(for: effectiveAppearance)
     }
 }
 
