@@ -116,7 +116,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .customCapture:
             customCaptureService?.start()
         case .pin:
-            if !pinManager.pinFromPasteboard() {
+            let pinned = pinManager.pinFromPasteboard { [weak self] pinnedKeys in
+                guard let historyService = self?.historyService else { return nil }
+                for item in historyService.history.items where item.kind == .image {
+                    guard let hash = item.imageHash else { continue }
+                    let key = "img:\(hash)"
+                    guard !pinnedKeys.contains(key),
+                          let data = historyService.imageData(for: item) else { continue }
+                    return (data, key)
+                }
+                return nil
+            }
+            if !pinned {
                 PNGExport.presentAlert(
                     title: "剪切板里没有可贴出的内容",
                     message: "先复制图片或文本，再按贴图快捷键把它钉到屏幕上。")
@@ -159,10 +170,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func pinHistoryItem(_ item: HistoryItem) {
         guard let historyService else { return }
         historyPanelController?.close()
-        if let data = historyService.imageData(for: item) {
-            pinManager.pin(pngData: data)
+        if let hash = item.imageHash, let data = historyService.imageData(for: item) {
+            pinManager.pin(pngData: data, contentKey: "img:\(hash)")
         } else if let text = item.text, !text.isEmpty {
-            pinManager.pin(text: text)
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = "txt:\(ContentHash.sha256Hex(Data(trimmed.utf8)))"
+            pinManager.pin(text: text, contentKey: key)
         }
         previousApp?.activate()
     }

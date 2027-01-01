@@ -461,4 +461,46 @@ struct AnnotationRenderPlanTests {
         #expect(AnnotationRenderPlan.build(annotations: [spotA, spotC]).spotlightsOverlap)
         #expect(AnnotationRenderPlan.build(annotations: [spotA], draft: spotC).spotlightsOverlap)
     }
+
+    @Test("纯矢量与聚光灯不需要位图覆盖层；马赛克/文字/编号仅按最小联合包围盒分配位图")
+    func bitmapOverlayBoundsOnlyForRasterAnnotations() {
+        let selection = CGRect(x: 100, y: 100, width: 1000, height: 800)
+        let brush = Annotation(
+            kind: .brush,
+            points: [CGPoint(x: 120, y: 120), CGPoint(x: 400, y: 300)],
+            color: red, lineWidth: 4)
+        let arrow = Annotation(
+            kind: .arrow,
+            points: [CGPoint(x: 200, y: 200), CGPoint(x: 500, y: 400)],
+            color: red, lineWidth: 3)
+        let spot = Annotation(
+            kind: .spotlight,
+            rect: CGRect(x: 150, y: 150, width: 300, height: 200),
+            color: red, spotlightDimAlpha: 0.55)
+
+        let vectorOnly = AnnotationRenderPlan.build(annotations: [brush, arrow, spot])
+        #expect(vectorOnly.vectorForegrounds.count == 2)
+        #expect(vectorOnly.rasterAnnotations.isEmpty)
+        #expect(vectorOnly.rasterBounds(clippedTo: selection) == nil)
+
+        let text = Annotation(
+            kind: .text,
+            rect: CGRect(x: 200, y: 200, width: 80, height: 24),
+            text: "hello", color: red)
+        let badge = Annotation(
+            kind: .badge,
+            rect: CGRect(x: 320, y: 240, width: 28, height: 28),
+            number: 1, color: red, badgeSize: 28)
+
+        let mixed = AnnotationRenderPlan.build(annotations: [brush, spot, text, badge])
+        #expect(mixed.rasterAnnotations.count == 2)
+        let bounds = mixed.rasterBounds(clippedTo: selection)
+        #expect(bounds != nil)
+        if let bounds {
+            // 仅覆盖 text + badge 附近，远小于 1000×800 整张选区
+            #expect(bounds.width < 220)
+            #expect(bounds.height < 140)
+            #expect(selection.contains(bounds))
+        }
+    }
 }

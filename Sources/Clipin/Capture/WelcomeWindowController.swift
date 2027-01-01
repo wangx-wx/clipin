@@ -1,4 +1,5 @@
 import AppKit
+import ClipinCore
 
 /// 屏幕录制权限：按需索取。首次启动欢迎窗引导一次；
 /// 之后点截图时温和提醒，不反复打扰。
@@ -227,7 +228,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         title.textColor = .labelColor
 
         let subtitle = NSTextField(labelWithString: "轻量、零打扰的 macOS 截图、贴图与剪切板工具")
-        subtitle.font = .systemFont(ofSize: 12.5)
+        subtitle.font = .systemFont(ofSize: 13)
         subtitle.textColor = .secondaryLabelColor
 
         let textStack = NSStackView(views: [title, subtitle])
@@ -243,25 +244,31 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func buildFeatureList(width: CGFloat) -> NSView {
+        let defaults = HotkeyBindings.defaults
+        let quickKey = defaults.quickCapture?.displayString ?? "⌥1"
+        let customKey = defaults.customCapture?.displayString ?? "⌥2"
+        let pinKey = defaults.pin?.displayString ?? "⌥3"
+        let historyKey = defaults.clipboardHistory?.displayString ?? "⇧⌘V"
+
         let rows = [
             makeFeatureCard(
                 width: width,
                 symbol: "crop",
                 title: "快速截图与自定义标注",
                 detail: "智能识别窗口边界，矢量标注导出无损画质",
-                shortcuts: ["⌥⌘A", "⌥⌘S"]),
+                shortcuts: [quickKey, customKey]),
             makeFeatureCard(
                 width: width,
                 symbol: "pin",
                 title: "桌面悬浮贴图",
                 detail: "始终置顶对照，支持滚轮缩放、透明与鼠标穿透",
-                shortcuts: ["⌥⌘P"]),
+                shortcuts: [pinKey]),
             makeFeatureCard(
                 width: width,
                 symbol: "doc.on.clipboard",
                 title: "剪切板历史",
                 detail: "文字与图片实时预览、瞬时搜索、纯键盘流",
-                shortcuts: ["⌥⌘V"]),
+                shortcuts: [historyKey]),
         ]
         let stack = NSStackView(views: rows)
         stack.orientation = .vertical
@@ -285,7 +292,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         titleLabel.textColor = .labelColor
 
         let detailLabel = NSTextField(labelWithString: detail)
-        detailLabel.font = .systemFont(ofSize: 11.5)
+        detailLabel.font = .systemFont(ofSize: 12)
         detailLabel.textColor = .secondaryLabelColor
         detailLabel.lineBreakMode = .byTruncatingTail
 
@@ -328,7 +335,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
 
     private func buildFooter(width: CGFloat) -> NSView {
         let hint = NSTextField(labelWithString: "可在菜单栏随时使用")
-        hint.font = .systemFont(ofSize: 11.5)
+        hint.font = .systemFont(ofSize: 12)
         hint.textColor = .tertiaryLabelColor
 
         let spacer = NSView()
@@ -380,7 +387,7 @@ private final class KeycapBadgeView: NSView {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
         let label = NSTextField(labelWithString: text)
-        label.font = .monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        label.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
@@ -403,7 +410,7 @@ private final class KeycapBadgeView: NSView {
         layer?.backgroundColor = (isDark
             ? NSColor(srgbRed: 58 / 255, green: 58 / 255, blue: 62 / 255, alpha: 1)
             : NSColor.white).cgColor
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = Theme.hairlineWidth(for: self)
         layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
     }
 }
@@ -435,8 +442,11 @@ private final class PermissionStatusCardView: NSView {
         self.granted = granted
         titleLabel.stringValue = granted ? "已获得「屏幕录制」权限" : "需要「屏幕录制」权限才能截图"
         badgeLabel.stringValue = granted ? "已授权" : "待授权"
+        let defaults = HotkeyBindings.defaults
+        let quickKey = defaults.quickCapture?.displayString ?? "⌥1"
+        let customKey = defaults.customCapture?.displayString ?? "⌥2"
         descLabel.stringValue = granted
-            ? "权限检测已通过，窗口即将自动关闭，现在即可按 ⌥⌘A / ⌥⌘S 开始截图。"
+            ? "权限检测已通过，窗口即将自动关闭，现在即可按 \(quickKey) / \(customKey) 开始截图。"
             : "请在系统设置中开启 Clipin 开关。授权完成后本窗口会自动关闭，所有截图与历史仅保存在本机。"
         needsDisplay = true
         updateLayer()
@@ -444,7 +454,7 @@ private final class PermissionStatusCardView: NSView {
 
     override func updateLayer() {
         layer?.cornerRadius = 10
-        layer?.borderWidth = 0.8
+        layer?.borderWidth = Theme.hairlineWidth(for: self)
         let accentColor = granted ? NSColor.systemGreen : Theme.accent
         let statusColor = granted ? NSColor.systemGreen : NSColor.systemOrange
         layer?.backgroundColor = accentColor.withAlphaComponent(0.10).cgColor
@@ -463,7 +473,7 @@ private final class PermissionStatusCardView: NSView {
             dot.heightAnchor.constraint(equalToConstant: 8),
         ])
 
-        titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.textColor = .labelColor
 
         badgeContainer.wantsLayer = true
@@ -487,7 +497,7 @@ private final class PermissionStatusCardView: NSView {
         topRow.alignment = .centerY
         topRow.spacing = 8
 
-        descLabel.font = .systemFont(ofSize: 11.5)
+        descLabel.font = .systemFont(ofSize: 12)
         descLabel.textColor = .secondaryLabelColor
         descLabel.preferredMaxLayoutWidth = 372
 

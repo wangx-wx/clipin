@@ -125,49 +125,34 @@ enum EditorExport {
             let block = max(2, annotation.mosaicStrength)
             let smallWidth = max(1, Int(bounds.width / block))
             let smallHeight = max(1, Int(bounds.height / block))
-            guard let smallRep = NSBitmapImageRep(
-                bitmapDataPlanes: nil,
-                pixelsWide: smallWidth,
-                pixelsHigh: smallHeight,
-                bitsPerSample: 8,
-                samplesPerPixel: 4,
-                hasAlpha: true,
-                isPlanar: false,
-                colorSpaceName: .deviceRGB,
-                bytesPerRow: 0,
-                bitsPerPixel: 0),
-                let smallContext = NSGraphicsContext(bitmapImageRep: smallRep)
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let ctx = CGContext(
+                data: nil, width: smallWidth, height: smallHeight,
+                bitsPerComponent: 8, bytesPerRow: 0,
+                space: colorSpace, bitmapInfo: bitmapInfo)
             else { return nil }
-
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = smallContext
-            smallContext.imageInterpolation = .medium
-            NSImage(cgImage: cropped, size: bounds.size).draw(
-                in: CGRect(x: 0, y: 0, width: smallWidth, height: smallHeight))
-            smallContext.flushGraphics()
-            NSGraphicsContext.restoreGraphicsState()
-
-            let smallImage = NSImage(size: CGSize(width: smallWidth, height: smallHeight))
-            smallImage.addRepresentation(smallRep)
-            // 返回以 bounds 逻辑尺寸绘制的图，绘制时关插值形成马赛克块。
-            return NSImage(size: bounds.size, flipped: false) { rect in
-                NSGraphicsContext.current?.imageInterpolation = .none
-                smallImage.draw(in: rect)
-                return true
-            }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: smallWidth, height: smallHeight))
+            guard let smallCG = ctx.makeImage() else { return nil }
+            // 直接返回缩小后的 CGImage（绘制侧已设 imageInterpolation = .none），省去闭包包装。
+            return NSImage(cgImage: smallCG, size: bounds.size)
         }
     }
 
     /// 使用 Accelerate vImage 3-pass BoxConvolve 实现高斯模糊：
-    /// 彻底绕过 CoreImage/CIContext（避免单次调用拉起 100+ MB 运行时与管线缓存），耗时 < 2ms。
+    /// 彻底绕过 CoreImage/CIContext（避免单次调用拉起 100+ MB 运行时与管线缓存），耗时 < 2ms；
+    /// 大区域（边长 > 800px）先按 1/2 降采样再模糊，视觉一致且瞬时缓冲峰值降低 75%。
     private static func makeVImageBlurImage(
         cropped: CGImage,
         radius: CGFloat,
         logicalSize: CGSize
     ) -> NSImage? {
         autoreleasepool {
-            let width = cropped.width
-            let height = cropped.height
+            let downsample = max(cropped.width, cropped.height) > 800
+            let width = downsample ? max(1, cropped.width / 2) : cropped.width
+            let height = downsample ? max(1, cropped.height / 2) : cropped.height
+            let effectiveRadius = downsample ? max(2, radius * 0.5) : radius
             guard width > 0, height > 0 else { return nil }
             let bytesPerRow = width * 4
             let byteCount = bytesPerRow * height
@@ -185,9 +170,10 @@ enum EditorExport {
                 bitsPerComponent: 8, bytesPerRow: bytesPerRow,
                 space: colorSpace, bitmapInfo: bitmapInfo)
             else { return nil }
+            ctx.interpolationQuality = downsample ? .medium : .default
             ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-            var kernel = UInt32(max(3, Int((radius * 1.5).rounded())))
+            var kernel = UInt32(max(3, Int((effectiveRadius * 1.5).rounded())))
             if kernel % 2 == 0 { kernel += 1 }
             kernel = min(kernel, UInt32(max(3, min(width, height) * 2 - 1)))
             if kernel % 2 == 0 { kernel -= 1 }

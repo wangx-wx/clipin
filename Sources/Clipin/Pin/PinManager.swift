@@ -39,13 +39,19 @@ final class PinManager {
     // MARK: - 来源
 
     /// 贴出剪切板当前图片或纯文本；无可用内容返回 false 由调用方温和提示。
-    /// 若同一内容已在屏幕上贴出，不再重复新建，而是直接将其置顶显示。
+    /// 若最新内容已在屏幕上贴出：优先通过 `fallbackImageProvider` 顺延贴出剪切板历史中
+    /// 最近一张尚未贴出的图片；若历史图片已全部贴出，再置顶已有贴图，不重复新建。
     @discardableResult
-    func pinFromPasteboard() -> Bool {
+    func pinFromPasteboard(
+        fallbackImageProvider: ((Set<String>) -> (data: Data, contentKey: String)?)? = nil
+    ) -> Bool {
         let pasteboard = NSPasteboard.general
         if let png = pasteboard.data(forType: .png) {
             let key = "img:\(ContentHash.sha256Hex(png))"
-            if focusExistingPin(forContentKey: key) { return true }
+            if collection.pin(forContentKey: key) != nil {
+                if pinNextFallbackImage(using: fallbackImageProvider) { return true }
+                return focusExistingPin(forContentKey: key)
+            }
             return pin(
                 pngData: png,
                 preferredFrame: matchingCaptureFrame(for: png),
@@ -55,18 +61,33 @@ final class PinManager {
            let rep = NSBitmapImageRep(data: tiff),
            let png = rep.representation(using: .png, properties: [:]) {
             let key = "img:\(ContentHash.sha256Hex(png))"
-            if focusExistingPin(forContentKey: key) { return true }
+            if collection.pin(forContentKey: key) != nil {
+                if pinNextFallbackImage(using: fallbackImageProvider) { return true }
+                return focusExistingPin(forContentKey: key)
+            }
             return pin(pngData: png, contentKey: key)
         }
         if let text = pasteboard.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 let key = "txt:\(ContentHash.sha256Hex(Data(trimmed.utf8)))"
-                if focusExistingPin(forContentKey: key) { return true }
+                if collection.pin(forContentKey: key) != nil {
+                    if pinNextFallbackImage(using: fallbackImageProvider) { return true }
+                    return focusExistingPin(forContentKey: key)
+                }
                 return pin(text: text, contentKey: key)
             }
         }
         return false
+    }
+
+    private func pinNextFallbackImage(
+        using provider: ((Set<String>) -> (data: Data, contentKey: String)?)?
+    ) -> Bool {
+        guard let provider else { return false }
+        let pinnedKeys = Set(collection.pins.compactMap(\.contentKey))
+        guard let next = provider(pinnedKeys) else { return false }
+        return pin(pngData: next.data, contentKey: next.contentKey)
     }
 
     private func focusExistingPin(forContentKey key: String) -> Bool {
@@ -238,6 +259,9 @@ final class PinManager {
         for evictedID in collection.trimToMaxCount() {
             close(id: evictedID)
         }
+        ClipinLog.info(
+            "pin",
+            "pinned \(rep.pixelsWide)x\(rep.pixelsHigh) (active=\(collection.pins.count)/\(collection.maxCount))")
         onChange?()
         return true
     }

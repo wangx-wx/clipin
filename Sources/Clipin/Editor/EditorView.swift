@@ -12,7 +12,9 @@ final class EditorView: NSView {
 
     private var frozenLayer: CALayer?
     private let dimLayer = CAShapeLayer()
-    private let annotationCanvas = AnnotationCanvasView(frame: .zero)
+    private let mosaicCanvas = RasterAnnotationCanvasView(mode: .mosaics)
+    private let vectorOverlay = VectorAnnotationLayer()
+    private let foregroundRasterCanvas = RasterAnnotationCanvasView(mode: .textAndBadges)
     private let selectionBoxLayer = CAShapeLayer()
     private let borderLayer = CAShapeLayer()
     private let handlesLayer = CAShapeLayer()
@@ -44,9 +46,16 @@ final class EditorView: NSView {
         dimLayer.zPosition = 0
         root.addSublayer(dimLayer)
 
-        annotationCanvas.wantsLayer = true
-        annotationCanvas.layer?.zPosition = 1
-        addSubview(annotationCanvas)
+        mosaicCanvas.wantsLayer = true
+        mosaicCanvas.layer?.zPosition = 0.5
+        addSubview(mosaicCanvas)
+
+        vectorOverlay.rootLayer.zPosition = 1
+        root.addSublayer(vectorOverlay.rootLayer)
+
+        foregroundRasterCanvas.wantsLayer = true
+        foregroundRasterCanvas.layer?.zPosition = 1.5
+        addSubview(foregroundRasterCanvas)
 
         selectionBoxLayer.actions = noAnim
         selectionBoxLayer.fillColor = nil
@@ -112,8 +121,11 @@ final class EditorView: NSView {
         frozenLayer?.contents = nil
         frozenLayer?.removeFromSuperlayer()
         frozenLayer = nil
-        annotationCanvas.controller = nil
-        annotationCanvas.isHidden = true
+        vectorOverlay.release()
+        mosaicCanvas.controller = nil
+        mosaicCanvas.isHidden = true
+        foregroundRasterCanvas.controller = nil
+        foregroundRasterCanvas.isHidden = true
         CATransaction.commit()
     }
 
@@ -234,18 +246,55 @@ final class EditorView: NSView {
             selectionBoxLayer.isHidden = true
         }
 
-        annotationCanvas.controller = controller
-        annotationCanvas.selectionOrigin = selection.origin
-        if annotationCanvas.frame != local {
-            annotationCanvas.frame = local
-        }
-        let hasAnnotations = !controller.state.annotations.isEmpty || controller.draft != nil
-        annotationCanvas.isHidden = !hasAnnotations
-        if hasAnnotations {
-            annotationCanvas.needsDisplay = true
-        }
+        let plan = AnnotationRenderPlan.build(
+            annotations: controller.state.annotations,
+            draft: controller.draft)
+        vectorOverlay.update(
+            plan: plan,
+            localSelection: local,
+            selectionOrigin: selection.origin,
+            backingScale: screen.backingScaleFactor)
+
+        syncRasterCanvas(
+            mosaicCanvas,
+            items: plan.mosaics,
+            selection: selection,
+            controller: controller)
+        syncRasterCanvas(
+            foregroundRasterCanvas,
+            items: plan.foregrounds.filter { $0.kind == .text || $0.kind == .badge },
+            selection: selection,
+            controller: controller)
 
         CATransaction.commit()
+    }
+
+    private func syncRasterCanvas(
+        _ canvas: RasterAnnotationCanvasView,
+        items: [Annotation],
+        selection: CGRect,
+        controller: EditorController
+    ) {
+        let subPlan = AnnotationRenderPlan(
+            mosaics: canvas.mode == .mosaics ? items : [],
+            spotlights: [],
+            spotlightDimAlpha: nil,
+            foregrounds: canvas.mode == .textAndBadges ? items : [])
+        guard let globalBounds = subPlan.rasterBounds(clippedTo: selection) else {
+            canvas.controller = nil
+            canvas.items = []
+            canvas.isHidden = true
+            return
+        }
+        let localBounds = localRect(globalBounds)
+        canvas.controller = controller
+        canvas.items = items
+        canvas.canvasOrigin = globalBounds.origin
+        if canvas.frame != localBounds {
+            canvas.frame = localBounds
+        }
+        canvas.isHidden = false
+        canvas.needsDisplay = true
     }
 
     private func updateSizeLabel(selection: CGRect, placement: ToolbarPlacementKind) {
@@ -270,6 +319,12 @@ final class EditorView: NSView {
             height: ceil(textSize.height))
     }
 
+    var visibleRasterCanvasFramesForTesting: [CGRect] {
+        [mosaicCanvas, foregroundRasterCanvas]
+            .filter { !$0.isHidden }
+            .map(\.frame)
+    }
+
     static func handlesPath(around rect: CGRect) -> CGPath {
         let size: CGFloat = 7
         let centers = [
@@ -292,23 +347,39 @@ final class EditorView: NSView {
     }
 }
 
-/// 仅覆盖选区大小的矢量标注画布：避免整屏尺寸分配 Backing Store。
+/// 仅覆盖马赛克或文字/编号最小联合包围盒的轻量位图画布：
+/// 纯矢量划线与聚光灯完全由 VectorAnnotationLayer (CAShapeLayer) 渲染，不触发此处位图分配。
 @MainActor
-private final class AnnotationCanvasView: NSView {
+private final class RasterAnnotationCanvasView: NSView {
+    enum Mode { case mosaics, textAndBadges }
+
+    let mode: Mode
     weak var controller: EditorController?
-    var selectionOrigin: CGPoint = .zero
+    var items: [Annotation] = []
+    var canvasOrigin: CGPoint = .zero
+
+    init(mode: Mode) {
+        self.mode = mode
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let controller else { return }
-        AnnotationRenderer.drawAll(
-            controller.state.annotations,
-            draft: controller.draft,
-            offset: selectionOrigin,
-            canvasBounds: bounds
-        ) { [weak controller] item in
-            controller?.mosaicImage(for: item)
+        guard let controller, !items.isEmpty else { return }
+        for item in items {
+            AnnotationRenderer.draw(
+                item,
+                offset: canvasOrigin,
+                canvasBounds: bounds
+            ) { [weak controller] target in
+                controller?.mosaicImage(for: target)
+            }
         }
     }
 }

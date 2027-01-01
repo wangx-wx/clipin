@@ -205,7 +205,7 @@ final class ClipinDialogPanel: NSPanel, NSWindowDelegate {
         let iconBadge = DialogIconBadge(symbolName: symbolName, tone: tone)
 
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = .systemFont(ofSize: 14.5, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byWordWrapping
         titleLabel.maximumNumberOfLines = 2
@@ -226,7 +226,7 @@ final class ClipinDialogPanel: NSPanel, NSWindowDelegate {
         }
 
         let bodyLabel = NSTextField(wrappingLabelWithString: message)
-        bodyLabel.font = .systemFont(ofSize: 12.5)
+        bodyLabel.font = .systemFont(ofSize: 13)
         bodyLabel.textColor = .secondaryLabelColor
         bodyLabel.preferredMaxLayoutWidth = contentWidth - 54
 
@@ -368,7 +368,7 @@ final class ClipinProgressPanel: NSPanel {
         let icon = DialogIconBadge(symbolName: "arrow.down.circle", tone: .accent, size: 36)
 
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
         titleLabel.textColor = .labelColor
 
         let msgLabel = NSTextField(labelWithString: message)
@@ -444,7 +444,7 @@ final class DialogSurfaceView: NSView {
             : NSColor.white).cgColor
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = Theme.hairlineWidth(for: self)
         layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
     }
 }
@@ -470,7 +470,7 @@ final class DialogCardView: NSView {
             ? NSColor(srgbRed: 42 / 255, green: 42 / 255, blue: 45 / 255, alpha: 1)
             : NSColor(srgbRed: 245 / 255, green: 245 / 255, blue: 247 / 255, alpha: 1)).cgColor
         layer?.cornerRadius = 10
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = Theme.hairlineWidth(for: self)
         layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.4).cgColor
     }
 }
@@ -534,8 +534,8 @@ final class DialogBadgePill: NSView {
         addSubview(label)
 
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 2.5),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2.5),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
         ])
@@ -574,7 +574,7 @@ final class ClipinActionButton: NSControl {
         translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.stringValue = title
-        titleLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
         titleLabel.textColor = (style == .secondary) ? .labelColor : .white
         titleLabel.alignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -617,7 +617,7 @@ final class ClipinActionButton: NSControl {
                 ? NSColor(srgbRed: 52 / 255, green: 52 / 255, blue: 56 / 255, alpha: 1)
                 : NSColor(srgbRed: 242 / 255, green: 242 / 255, blue: 247 / 255, alpha: 1)
             layer?.backgroundColor = (isPressed ? base.blended(withFraction: 0.10, of: .black) ?? base : base).cgColor
-            layer?.borderWidth = 0.5
+            layer?.borderWidth = Theme.hairlineWidth(for: self)
             layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
         }
     }
@@ -642,7 +642,7 @@ private final class StepIndexBadgeView: NSView {
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
         let numLabel = NSTextField(labelWithString: "\(index)")
-        numLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        numLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         numLabel.textColor = Theme.accent
         numLabel.alignment = .center
         numLabel.translatesAutoresizingMaskIntoConstraints = false

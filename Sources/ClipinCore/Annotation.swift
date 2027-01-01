@@ -453,6 +453,42 @@ public struct AnnotationRenderPlan: Equatable, Sendable {
         return false
     }
 
+    /// 可完全由 GPU CAShapeLayer 矢量渲染的前景标注（矩形/圆角/椭圆/箭头/画笔）。
+    public var vectorForegrounds: [Annotation] {
+        foregrounds.filter {
+            switch $0.kind {
+            case .rectangle, .roundedRectangle, .ellipse, .arrow, .brush:
+                return true
+            case .text, .badge, .mosaic, .spotlight:
+                return false
+            }
+        }
+    }
+
+    /// 仍需位图画布绘制的标注（马赛克/文字/编号）。
+    public var rasterAnnotations: [Annotation] {
+        mosaics + foregrounds.filter { $0.kind == .text || $0.kind == .badge }
+    }
+
+    /// 仅覆盖马赛克/文字/编号的最小联合包围盒（留边距并钳制在选区内）；无此类标注返回 nil 以避免分配位图。
+    public func rasterBounds(clippedTo selection: CGRect) -> CGRect? {
+        let items = rasterAnnotations
+        guard !items.isEmpty, !selection.isEmpty else { return nil }
+        var union = CGRect.null
+        for item in items {
+            let padding: CGFloat = item.kind == .text ? 12 : 8
+            let padded = item.bounds.insetBy(dx: -padding, dy: -padding)
+            union = union.isNull ? padded : union.union(padded)
+        }
+        let clipped = union.intersection(selection)
+        guard !clipped.isNull, clipped.width > 0, clipped.height > 0 else { return nil }
+        return CGRect(
+            x: floor(clipped.minX),
+            y: floor(clipped.minY),
+            width: ceil(clipped.maxX) - floor(clipped.minX),
+            height: ceil(clipped.maxY) - floor(clipped.minY))
+    }
+
     public init(
         mosaics: [Annotation],
         spotlights: [Annotation],

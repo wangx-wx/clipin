@@ -9,4 +9,11 @@ enum Theme {
         }
         return NSColor(srgbRed: 0x00 / 255, green: 0x7A / 255, blue: 0xFF / 255, alpha: 1)
     }
+
+    /// 1px 物理像素细线宽度：1x 屏用 1.0pt 避免亚像素发虚，2x Retina 屏用 0.5pt。
+    @MainActor
+    static func hairlineWidth(for view: NSView) -> CGFloat {
+        let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1.0
+        return 1.0 / max(1.0, scale)
+    }
 }

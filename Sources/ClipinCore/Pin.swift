@@ -61,7 +61,7 @@ public struct PinCollection: Equatable, Sendable {
     public let maxCount: Int
     private var nextSequence = 1
 
-    public init(maxCount: Int = 20) {
+    public init(maxCount: Int = 10) {
         self.maxCount = max(1, maxCount)
     }
 

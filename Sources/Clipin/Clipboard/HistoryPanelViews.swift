@@ -25,7 +25,7 @@ final class HistoryPanelSurfaceView: NSView {
             : NSColor(srgbRed: 252 / 255, green: 252 / 255, blue: 254 / 255, alpha: 0.98)).cgColor
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = Theme.hairlineWidth(for: self)
         layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
     }
 }
@@ -193,6 +193,7 @@ final class HistoryPreviewPaneView: NSView {
         previewCard.layer?.backgroundColor = (isDark
             ? NSColor(srgbRed: 32 / 255, green: 34 / 255, blue: 41 / 255, alpha: 1)
             : NSColor.white).cgColor
+        previewCard.layer?.borderWidth = Theme.hairlineWidth(for: previewCard)
         previewCard.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
     }
 
@@ -243,7 +244,7 @@ final class HistoryPreviewPaneView: NSView {
     private func buildLayout() {
         previewCard.wantsLayer = true
         previewCard.layer?.cornerRadius = 11
-        previewCard.layer?.borderWidth = 0.5
+        previewCard.layer?.borderWidth = Theme.hairlineWidth(for: previewCard)
         previewCard.layer?.masksToBounds = true
         previewCard.translatesAutoresizingMaskIntoConstraints = false
         previewCard.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -276,7 +277,7 @@ final class HistoryPreviewPaneView: NSView {
         textScrollView.drawsBackground = false
         textScrollView.translatesAutoresizingMaskIntoConstraints = false
 
-        emptyHint.font = .systemFont(ofSize: 12.5)
+        emptyHint.font = .systemFont(ofSize: 13)
         emptyHint.textColor = .tertiaryLabelColor
         emptyHint.alignment = .center
         emptyHint.translatesAutoresizingMaskIntoConstraints = false
@@ -285,12 +286,12 @@ final class HistoryPreviewPaneView: NSView {
         previewCard.addSubview(textScrollView)
         previewCard.addSubview(emptyHint)
 
-        metaLabel.font = .systemFont(ofSize: 11.5)
+        metaLabel.font = .systemFont(ofSize: 12)
         metaLabel.textColor = .secondaryLabelColor
         metaLabel.lineBreakMode = .byTruncatingTail
         metaLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         metaLabel.translatesAutoresizingMaskIntoConstraints = false
-        sourceLabel.font = .systemFont(ofSize: 11.5)
+        sourceLabel.font = .systemFont(ofSize: 12)
         sourceLabel.textColor = .tertiaryLabelColor
         sourceLabel.alignment = .right
         sourceLabel.lineBreakMode = .byTruncatingTail
@@ -307,7 +308,7 @@ final class HistoryPreviewPaneView: NSView {
         primaryButton.setTitle("复制")
 
         pinButton.bezelStyle = .rounded
-        pinButton.font = .systemFont(ofSize: 12.5, weight: .medium)
+        pinButton.font = .systemFont(ofSize: 13, weight: .medium)
         pinButton.target = self
         pinButton.action = #selector(pinClicked)
         pinButton.translatesAutoresizingMaskIntoConstraints = false
@@ -411,16 +412,16 @@ private final class HistoryPrimaryActionButton: NSControl {
         layer?.cornerRadius = 8
         updateBackground()
 
-        titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.textColor = .white
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         keycapView.wantsLayer = true
         keycapView.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.20).cgColor
-        keycapView.layer?.cornerRadius = 4.5
+        keycapView.layer?.cornerRadius = 5
         keycapView.translatesAutoresizingMaskIntoConstraints = false
 
-        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
         let returnImage = NSImage(systemSymbolName: "return", accessibilityDescription: nil)?
             .withSymbolConfiguration(symbolConfig)
         iconView.image = returnImage

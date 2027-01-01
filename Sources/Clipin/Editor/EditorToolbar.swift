@@ -91,7 +91,7 @@ final class EditorToolbarPanel: NSPanel {
         var x: CGFloat = 10
         let y = Self.rowTwoHeight + 4
         for (tool, symbol, tip) in tools {
-            let button = iconButton(symbol: symbol, tooltip: tip, pointSize: 14.5)
+            let button = iconButton(symbol: symbol, tooltip: tip, pointSize: 14)
             button.frame = CGRect(x: x, y: y, width: 28, height: 28)
             button.target = self
             button.action = #selector(toolClicked(_:))
@@ -106,14 +106,14 @@ final class EditorToolbarPanel: NSPanel {
         x += 3
         addSeparator(x: x, y: y + 5, height: 18)
         x += 7
-        let undo = iconButton(symbol: "arrow.uturn.backward", tooltip: "撤销 (⌘Z)", pointSize: 14.5)
+        let undo = iconButton(symbol: "arrow.uturn.backward", tooltip: "撤销 (⌘Z)", pointSize: 14)
         undo.frame = CGRect(x: x, y: y, width: 28, height: 28)
         undo.target = self
         undo.action = #selector(undoClicked)
         surfaceView.addSubview(undo)
         undoButton = undo
         x += 31
-        let redo = iconButton(symbol: "arrow.uturn.forward", tooltip: "重做 (⇧⌘Z)", pointSize: 14.5)
+        let redo = iconButton(symbol: "arrow.uturn.forward", tooltip: "重做 (⇧⌘Z)", pointSize: 14)
         redo.frame = CGRect(x: x, y: y, width: 28, height: 28)
         redo.target = self
         redo.action = #selector(redoClicked)
@@ -128,7 +128,7 @@ final class EditorToolbarPanel: NSPanel {
             ("doc.on.doc", "复制 (Enter)", #selector(copyClicked)),
         ]
         for (symbol, tip, action) in actions {
-            let button = iconButton(symbol: symbol, tooltip: tip, pointSize: 14.5)
+            let button = iconButton(symbol: symbol, tooltip: tip, pointSize: 14)
             button.frame = CGRect(x: x, y: y, width: 28, height: 28)
             button.target = self
             button.action = action
@@ -201,7 +201,7 @@ final class EditorToolbarPanel: NSPanel {
             secondRowViews.append(dot)
         }
 
-        let custom = iconButton(symbol: "eyedropper", tooltip: "自定义颜色", pointSize: 11.5)
+        let custom = iconButton(symbol: "eyedropper", tooltip: "自定义颜色", pointSize: 11)
         custom.target = self
         custom.action = #selector(customColorClicked)
         surfaceView.addSubview(custom)
@@ -287,7 +287,7 @@ final class EditorToolbarPanel: NSPanel {
         for dot in colorDots {
             dot.isHidden = !showColor
             if showColor {
-                dot.frame = CGRect(x: x, y: 6.5, width: 13, height: 13)
+                dot.frame = CGRect(x: x, y: 6, width: 14, height: 14)
                 x += 16
             }
         }
@@ -327,7 +327,7 @@ final class EditorToolbarPanel: NSPanel {
         surfaceView.addSubview(separator)
     }
 
-    private func iconButton(symbol: String, tooltip: String, pointSize: CGFloat = 12.5) -> NSButton {
+    private func iconButton(symbol: String, tooltip: String, pointSize: CGFloat = 12) -> NSButton {
         let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)?
             .withSymbolConfiguration(config)
@@ -337,6 +337,8 @@ final class EditorToolbarPanel: NSPanel {
     private func iconButton(image: NSImage?, tooltip: String) -> NSButton {
         let button = NSButton()
         button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 6
         button.image = image
         button.imageScaling = .scaleProportionallyDown
         button.contentTintColor = .labelColor
@@ -383,14 +385,10 @@ final class EditorToolbarPanel: NSPanel {
     }
 
     private func applyHighlight(_ button: NSButton, selected: Bool) {
-        if selected {
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 6
-            button.layer?.backgroundColor = Theme.accent.withAlphaComponent(0.16).cgColor
-        } else if button.wantsLayer {
-            button.layer?.backgroundColor = nil
-            button.wantsLayer = false
-        }
+        // 按钮常驻 wantsLayer，避免切换工具时反复销毁重建 CALayer。
+        button.layer?.backgroundColor = selected
+            ? Theme.accent.withAlphaComponent(0.16).cgColor
+            : nil
         button.contentTintColor = selected ? Theme.accent : .labelColor
     }
 
@@ -692,7 +690,7 @@ private final class ToolbarSurfaceView: NSView {
             : NSColor(srgbRed: 252 / 255, green: 252 / 255, blue: 254 / 255, alpha: 0.97)).cgColor
         layer?.cornerRadius = 9
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = Theme.hairlineWidth(for: self)
         layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
     }
 }

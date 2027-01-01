@@ -123,6 +123,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         panel.hasShadow = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -481,7 +482,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate,
         }
         let scale = panel.screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let maxPixel = HistoryPanelLogic.previewPixelLimit(
-            displayMaxSide: 520, backingScale: Double(scale))
+            displayMaxSide: 560, backingScale: Double(scale))
         guard let url = service.imageURL(for: item),
               let image = HistoryImageDecoder.makePreviewImage(
                   at: url, maxPixelSize: maxPixel, backingScale: scale)

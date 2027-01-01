@@ -32,6 +32,7 @@ struct HistoryPanelUITests {
 
         controller.show()
         let panel = controller.windowForTesting
+        #expect(panel.isMovableByWindowBackground)
         guard let surface = panel.contentView else {
             Issue.record("HistoryPanel contentView 不应为空")
             return

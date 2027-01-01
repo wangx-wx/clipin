@@ -34,6 +34,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
     private var toolbar: EditorToolbarPanel?
     private var lastToolbarSize: CGSize = .zero
     private let mosaicCache = NSCache<NSUUID, NSImage>()
+    private var preferencesSaveWorkItem: DispatchWorkItem?
     private var closed = false
 
     private enum DragMode {
@@ -133,6 +134,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
     func close() {
         guard !closed else { return }
         closed = true
+        removeTextField(); flushPendingPreferencesSave()
         NSColorPanel.shared.setTarget(nil)
         if NSColorPanel.shared.isVisible {
             NSColorPanel.shared.orderOut(nil)
@@ -214,6 +216,37 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         view?.needsDisplay = true
     }
 
+    /// 移动选区期间仅更新工具栏位置，不重刷 18 个按钮、色点与子行布局。
+    private func repositionToolbar() {
+        guard let toolbar else { return }
+        let result = ToolbarPlacement.frame(
+            selection: selection, toolbarSize: toolbar.toolbarSize, in: screen.frame)
+        toolbarPlacement = result.placement
+        if toolbar.frame.origin != result.frame.origin {
+            toolbar.setFrameOrigin(result.frame.origin)
+        }
+        view?.needsDisplay = true
+    }
+
+    /// 滑杆连续拖动时防抖落盘（250ms），避免每动 1 像素就原子写盘卡顿主线程。
+    private func schedulePreferencesSave() {
+        preferencesSaveWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.preferencesSaveWorkItem = nil
+                self.onPreferencesChange(self.preferences)
+            }
+        }
+        preferencesSaveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
+    }
+
+    private func flushPendingPreferencesSave() {
+        guard let item = preferencesSaveWorkItem else { return }
+        item.cancel(); preferencesSaveWorkItem = nil; onPreferencesChange(preferences)
+    }
+
     private func applyColor(_ color: AnnotationColor) {
         state.currentColor = color
         preferences.color = color
@@ -224,22 +257,17 @@ final class EditorController: NSObject, NSTextFieldDelegate {
     private func applyShapeKind(_ kind: ShapeKind) {
         preferences.shapeKind = kind
         state.currentTool = kind == .spotlight ? .ellipse : .rectangle
-        onPreferencesChange(preferences)
-        refreshToolbar(animated: false)
+        onPreferencesChange(preferences); refreshToolbar(animated: false)
     }
 
     private func applyArrowStyle(_ style: ArrowStyle) {
-        preferences.arrowStyle = style
-        state.currentTool = .arrow
-        onPreferencesChange(preferences)
-        refreshToolbar(animated: false)
+        preferences.arrowStyle = style; state.currentTool = .arrow
+        onPreferencesChange(preferences); refreshToolbar(animated: false)
     }
 
     private func applyMosaicStyle(_ style: MosaicStyle) {
-        preferences.mosaicStyle = style
-        state.currentTool = .mosaic
-        onPreferencesChange(preferences)
-        refreshToolbar(animated: false)
+        preferences.mosaicStyle = style; state.currentTool = .mosaic
+        onPreferencesChange(preferences); refreshToolbar(animated: false)
     }
 
     private func openColorPanel() {
@@ -256,7 +284,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         applyColor(AnnotationColor(sender.color))
     }
 
-    private func applyParameter(_ value: CGFloat) {
+    func applyParameter(_ value: CGFloat) {
         switch state.currentTool {
         case .rectangle, .ellipse:
             if preferences.shapeKind == .spotlight {
@@ -275,7 +303,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
         case .select:
             break
         }
-        onPreferencesChange(preferences)
+        schedulePreferencesSave()
     }
 
     // MARK: - 鼠标交互
@@ -350,7 +378,7 @@ final class EditorController: NSObject, NSTextFieldDelegate {
             let delta = CGSize(
                 width: point.x - start.x, height: point.y - start.y)
             selection = SelectionGeometry.moved(origin, by: delta, in: screen.frame)
-            refreshToolbar(animated: false)
+            repositionToolbar()
         case .movingAnnotation(let id, let last):
             let delta = CGSize(width: point.x - last.x, height: point.y - last.y)
             state.moveContinuously(id: id, by: delta)
@@ -649,32 +677,23 @@ final class EditorController: NSObject, NSTextFieldDelegate {
 
     /// 下一轮事件循环主动催促系统分配器归还已释放的空闲内存页。
     private static func scheduleMemoryRelief() {
-        DispatchQueue.main.async {
-            malloc_zone_pressure_relief(nil, 0)
-        }
+        DispatchQueue.main.async { malloc_zone_pressure_relief(nil, 0) }
     }
 
     /// 马赛克像素化图（受 countLimit + totalCostLimit 约束的缓存；拖拽草稿不缓存）。
     func mosaicImage(for annotation: Annotation) -> NSImage? {
         if draft?.id == annotation.id { return nil }
         let key = annotation.id as NSUUID
-        if let cached = mosaicCache.object(forKey: key) {
-            return cached
-        }
-        let image = EditorExport.makeMosaicImage(
+        if let cached = mosaicCache.object(forKey: key) { return cached }
+        guard let image = EditorExport.makeMosaicImage(
             frozen: frozenCGImage, annotation: annotation,
-            screenFrame: baseFrame, scale: exportScale)
-        if let image {
-            mosaicCache.setObject(
-                image, forKey: key,
-                cost: Self.estimatedImageCost(image, scale: exportScale))
-        }
+            screenFrame: baseFrame, scale: exportScale) else { return nil }
+        mosaicCache.setObject(image, forKey: key, cost: Self.estimatedImageCost(image, scale: exportScale))
         return image
     }
 
     private static func estimatedImageCost(_ image: NSImage, scale: CGFloat) -> Int {
-        let w = max(1, Int((image.size.width * scale).rounded()))
-        let h = max(1, Int((image.size.height * scale).rounded()))
-        return w * h * 4
+        max(1, Int((image.size.width * scale).rounded()))
+            * max(1, Int((image.size.height * scale).rounded())) * 4
     }
 }
